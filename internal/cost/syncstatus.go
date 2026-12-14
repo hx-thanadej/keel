@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/minio/minio-go/v7"
 
 	"github.com/hx-thanadej/keel/internal/activity"
 	"github.com/hx-thanadej/keel/internal/store"
@@ -106,7 +107,13 @@ type syncRun struct {
 }
 
 // failRun marks the run failed by err, keeping only err's class and code.
+// A bucket that refuses Keel, or does not exist, blocks the run instead: the
+// payer can fix that, and it is not a fault inside Keel.
 func (r *syncRun) failRun(err error) {
+	if code := s3Code(err); bucketUnreadable(code) {
+		r.state, r.reason, r.code = RunBlocked, ReasonBucketUnreadable, code
+		return
+	}
 	r.state = RunFailed
 	r.reason, r.code = errorClass(err)
 }
@@ -125,7 +132,7 @@ func failedMonth(month string, err error) SyncMonth {
 // outcome moved: loaded and unchanged count as the same outcome, so a
 // month that keeps loading new lines every hour is not a change.
 func mergeSync(prev *SyncStatus, r syncRun) (next SyncStatus, changed bool) {
-	next = SyncStatus{Provider: r.provider, BillingAccountID: r.account, Source: r.source, CheckedAt: r.at, Since: r.at}
+	next = SyncStatus{Provider: r.provider, BillingAccountID: r.account, Source: r.source, CheckedAt: r.at, Since: r.at, Months: []SyncMonth{}}
 	months := map[string]SyncMonth{}
 	if prev != nil {
 		for _, m := range prev.Months {
@@ -232,6 +239,7 @@ func decodeStatus(raw []byte) (*SyncStatus, error) {
 		return nil, err
 	}
 	s := row.SyncStatus
+	s.Months = []SyncMonth{} // the portal reads a list; never null
 	for _, m := range row.Months {
 		s.Months = append(s.Months, m)
 	}
@@ -292,6 +300,26 @@ var classWords = map[string]string{
 	"internal":     "Keel hit an internal error",
 }
 
+// bucketDenied are the S3 and COS error codes for a bucket that refuses
+// Keel's identity.
+var bucketDenied = map[string]bool{
+	"AccessDenied": true, "AllAccessDisabled": true, "InvalidAccessKeyId": true, "SignatureDoesNotMatch": true,
+	"ExpiredToken": true, "InvalidToken": true,
+}
+
+// bucketUnreadable is any S3 or COS code that leaves the bucket unread: it
+// refuses Keel, or is not there.
+func bucketUnreadable(code string) bool { return bucketDenied[code] || code == "NoSuchBucket" }
+
+// s3Code is the code of an S3 or COS error response in err's chain.
+func s3Code(err error) string {
+	var resp minio.ErrorResponse
+	if errors.As(err, &resp) {
+		return resp.Code
+	}
+	return ""
+}
+
 var codeShape = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.]{0,79}$`)
 
 // errorClass sorts an error into a class the portal can explain, and keeps
@@ -300,12 +328,14 @@ func errorClass(err error) (class, code string) {
 	var coded interface{ GetCode() string }
 	if errors.As(err, &coded) && codeShape.MatchString(coded.GetCode()) {
 		code = coded.GetCode()
+	} else if c := s3Code(err); codeShape.MatchString(c) {
+		code = c
 	}
 	var ne net.Error
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout", code
-	case strings.HasPrefix(code, "AuthFailure") || strings.HasPrefix(code, "UnauthorizedOperation") || strings.HasPrefix(code, "AccessDenied"):
+	case strings.HasPrefix(code, "AuthFailure") || strings.HasPrefix(code, "UnauthorizedOperation") || strings.HasPrefix(code, "AccessDenied") || bucketDenied[code]:
 		return "denied", code
 	case strings.HasPrefix(code, "RequestLimitExceeded"):
 		return "rate_limited", code

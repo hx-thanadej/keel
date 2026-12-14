@@ -35,8 +35,11 @@ async function items<T>(path: string): Promise<T[]> {
   return (await res.json()).items
 }
 
+/** The API sends no months as [], but a payer with none must never be null or absent here: every page reads them. */
+const withMonths = (s: SyncStatus): SyncStatus => ({ ...s, months: s.months ?? [] })
+
 export const billSync = {
-  list: (tenant: string) => items<SyncStatus>(`/v1/tenants/${tenant}/bill-sync`),
+  list: async (tenant: string) => (await items<SyncStatus>(`/v1/tenants/${tenant}/bill-sync`)).map(withMonths),
   discovered: (tenant: string) => items<DiscoveredAccount>(`/v1/tenants/${tenant}/discovered-accounts`),
 }
 

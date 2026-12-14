@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { Component, useEffect, useId, useState, type ReactNode } from 'react'
 import {
   billSync,
   explainMonth,
@@ -43,6 +43,19 @@ function Explanation({ e, headline = true }: { e: Explained; headline?: boolean 
       {e.code && <p className="muted sync-code">Error code from the provider: {e.code}</p>}
     </>
   )
+}
+
+const UNREADABLE = "Bill sync status couldn't be shown. Reload the page to try again, and if it keeps happening, tell the platform team."
+
+/** Keeps a status payload this portal can't read from taking down the page around it. */
+class StatusBoundary extends Component<{ children: ReactNode }, { broken: boolean }> {
+  state = { broken: false }
+  static getDerivedStateFromError() {
+    return { broken: true }
+  }
+  render() {
+    return this.state.broken ? <p className="muted">{UNREADABLE}</p> : this.props.children
+  }
 }
 
 function useStatuses(tenantId: string) {
@@ -147,7 +160,11 @@ export function BillSyncSection({ tenantId }: { tenantId: string }) {
       <h2 id="bill-sync-title">Bill sync</h2>
       {failed && <p className="muted">Bill sync status couldn't be loaded. Reload the page to try again.</p>}
       {!statuses && !failed && <p className="muted">Loading bill sync status…</p>}
-      {statuses && <BillSyncPanel statuses={statuses} />}
+      {statuses && (
+        <StatusBoundary>
+          <BillSyncPanel statuses={statuses} />
+        </StatusBoundary>
+      )}
       <h2>Account discovery</h2>
       <Discovery tenantId={tenantId} />
     </section>
@@ -164,7 +181,15 @@ function StatusDetails({ statuses }: { statuses: SyncStatus[] }) {
 }
 
 /** Why a month has no costs, and what to do about it. */
-export function NoCostsForMonth({ tenantId, month }: { tenantId: string; month: string }) {
+export function NoCostsForMonth(props: { tenantId: string; month: string }) {
+  return (
+    <StatusBoundary>
+      <MonthWhy {...props} />
+    </StatusBoundary>
+  )
+}
+
+function MonthWhy({ tenantId, month }: { tenantId: string; month: string }) {
   const { statuses } = useStatuses(tenantId)
   const name = monthName(month)
   let why: React.ReactNode = null
@@ -205,7 +230,15 @@ export function NoCostsForMonth({ tenantId, month }: { tenantId: string; month: 
 }
 
 /** Shown beside an empty Budgets list when Keel has no costs at all for the Tenant. */
-export function NoCostData({ tenantId }: { tenantId: string }) {
+export function NoCostData(props: { tenantId: string }) {
+  return (
+    <StatusBoundary>
+      <NoData {...props} />
+    </StatusBoundary>
+  )
+}
+
+function NoData({ tenantId }: { tenantId: string }) {
   const { statuses } = useStatuses(tenantId)
   if (!statuses || hasCosts(statuses)) return null
   const troubled = statuses.find((s) => s.state !== 'ok')

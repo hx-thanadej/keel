@@ -53,3 +53,42 @@ func TestBillSyncStatusIsTenantScoped(t *testing.T) {
 	st, body = viewer.do("GET", "/v1/tenants/"+home+"/bill-sync", nil)
 	mustStatus(t, st, 403, body)
 }
+
+// TestBillSyncStatusWithoutMonthsSendsAnEmptyList: run-level outcomes (no
+// bill files, a failed listing, a blocked client payer) have no months, and
+// the portal reads "months" as a list, so the API sends [] and never null.
+func TestBillSyncStatusWithoutMonthsSendsAnEmptyList(t *testing.T) {
+	s := storetest.New(t)
+	az, _ := authz.New()
+	tat, _ := s.CreateTenant(t.Context(), "tat", "TAT", false)
+	for payer, row := range map[string]string{
+		"300000000001": `'empty', 'no_bill_files', ''`,
+		"300000000002": `'failed', 'internal', ''`,
+		"300000000003": `'blocked', 'bucket_unreadable', 'AccessDenied'`,
+	} {
+		if err := s.InTenant(t.Context(), tat, func(tx pgx.Tx) error {
+			_, err := tx.Exec(t.Context(), `INSERT INTO bill_sync_status (tenant_id, provider, billing_account_id, source, checked_at, state, reason, code, since, months)
+				VALUES ($1, 'tencent', $2, 'files', now(), `+row+`, now(), '{}')`, tat, payer)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := httptest.NewServer(api.NewRouter(api.Info{}, api.Deps{Auth: headerAuth{}, Catalog: catalog.New(s, az),
+		Cost: &api.CostDeps{Authz: az, Queries: cost.Queries{Store: s}, Ingester: &cost.Ingester{Store: s}}}))
+	t.Cleanup(srv.Close)
+	viewer := client{t: t, url: srv.URL}.as(auth.Principal{Subject: "user:v@tat.or.th", Kind: auth.KindHuman, TenantID: tat, Bindings: []auth.Binding{{Role: auth.RoleTenantViewer, TenantID: tat}}})
+
+	st, body := viewer.do("GET", "/v1/tenants/"+tat+"/bill-sync", nil)
+	mustStatus(t, st, 200, body)
+	items := body["items"].([]any)
+	if len(items) != 3 {
+		t.Fatalf("items %v, want three payers", items)
+	}
+	for _, it := range items {
+		got := it.(map[string]any)
+		if months, ok := got["months"].([]any); !ok || len(months) != 0 {
+			t.Errorf("payer %v sent months %#v, want []", got["billing_account_id"], got["months"])
+		}
+	}
+}

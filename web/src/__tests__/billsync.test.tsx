@@ -212,3 +212,65 @@ describe('empty Costs and Budgets', () => {
     expect(screen.queryByText(/no cost data/)).toBeNull()
   })
 })
+
+describe('a payer status with no months never blanks a page', () => {
+  // The API sends run-level outcomes (no bill files, a blocked client payer)
+  // with no months. Older servers sent "months": null.
+  const blocked = status({ state: 'blocked', reason: 'no_bucket' })
+  const payloads: [string, unknown][] = [
+    ['null', { ...blocked, months: null }],
+    ['missing', Object.fromEntries(Object.entries(blocked).filter(([k]) => k !== 'months'))],
+  ]
+
+  it.each(payloads)('Budgets renders with months %s', async (_, s) => {
+    mockFetch({ [`/v1/tenants/${tenant}/budgets`]: { items: [] }, [`/v1/tenants/${tenant}/projects`]: { items: [] }, [`/v1/tenants/${tenant}/bill-sync`]: { items: [s] } })
+    render(<BudgetsView tenantId={tenant} />)
+    expect(await screen.findByRole('heading', { name: 'Keel has no cost data for this organisation yet' })).toBeTruthy()
+    expect(screen.getAllByText('No bill bucket is set up for this payer').length).toBeGreaterThan(0)
+  })
+
+  it.each(payloads)('Costs renders with months %s', async (_, s) => {
+    mockFetch({ [`/v1/tenants/${tenant}/costs/daily`]: { items: [] }, [`/v1/tenants/${tenant}/bill-sync`]: { items: [s] } })
+    render(<CostsView tenantId={tenant} />)
+    expect(await screen.findByRole('heading', { name: 'No costs found for October 2026' })).toBeTruthy()
+    expect((await screen.findAllByText('No bill bucket is set up for this payer')).length).toBeGreaterThan(0)
+  })
+
+  it.each(payloads)('Connections renders with months %s', async (_, s) => {
+    mockFetch({ '/v1/cloud-connections': { items: [] }, [`/v1/tenants/${tenant}/bill-sync`]: { items: [s] }, [`/v1/tenants/${tenant}/discovered-accounts`]: { items: [] } })
+    render(<ConnectionsView tenantId={tenant} />)
+    const payer = await screen.findByRole('article', { name: /Tencent payer 200045645249/ })
+    expect(within(payer).getByText('No bill bucket is set up for this payer')).toBeTruthy()
+  })
+})
+
+describe('a status payload Keel cannot read stays inside its panel', () => {
+  // A month state this portal does not know, as a newer server might send.
+  const odd = status({ state: 'failed', months: [{ month: '2026-10', state: 'paused' } as unknown as SyncMonth] })
+  const fallback = /Bill sync status couldn't be shown/
+
+  it('Budgets keeps its page', async () => {
+    mockFetch({ [`/v1/tenants/${tenant}/budgets`]: { items: [] }, [`/v1/tenants/${tenant}/projects`]: { items: [] }, [`/v1/tenants/${tenant}/bill-sync`]: { items: [odd] } })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    render(<BudgetsView tenantId={tenant} />)
+    expect(await screen.findByText(fallback)).toBeTruthy()
+    expect(screen.getByText('No budgets yet.')).toBeTruthy()
+  })
+
+  it('Costs keeps its page', async () => {
+    mockFetch({ [`/v1/tenants/${tenant}/costs/daily`]: { items: [] }, [`/v1/tenants/${tenant}/bill-sync`]: { items: [odd] } })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    render(<CostsView tenantId={tenant} />)
+    expect(await screen.findByText(fallback)).toBeTruthy()
+    expect(screen.getByLabelText('Month')).toBeTruthy()
+  })
+
+  it('Connections keeps its page', async () => {
+    mockFetch({ '/v1/cloud-connections': { items: [] }, [`/v1/tenants/${tenant}/bill-sync`]: { items: [odd] }, [`/v1/tenants/${tenant}/discovered-accounts`]: { items: [] } })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    render(<ConnectionsView tenantId={tenant} />)
+    expect(await screen.findByText(fallback)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Account discovery' })).toBeTruthy()
+    expect(screen.getByText(/No Tencent connection/)).toBeTruthy()
+  })
+})
