@@ -79,6 +79,9 @@ type Decision struct {
 	Policy        string   `json:"policy"`
 }
 
+// States are the states a Promotion can be in.
+var States = []string{"denied", "pending_approval", "pr_open", "merged", "deployed", "closed", "failed"}
+
 // Promotion is one Release moving to one Environment.
 type Promotion struct {
 	ID            string     `json:"id"`
@@ -284,6 +287,9 @@ func (s *Service) decide(ctx context.Context, f facts, approved bool) (Decision,
 
 const promoCols = `id::text, release_id::text, environment_id::text, state, decision, pr_url, error, requested_by, approved_by, requested_at, merged_at, deployed_at`
 
+// promoColsP is promoCols for a query that joins releases, whose columns would otherwise be ambiguous.
+const promoColsP = `p.id::text, p.release_id::text, p.environment_id::text, p.state, p.decision, p.pr_url, p.error, p.requested_by, p.approved_by, p.requested_at, p.merged_at, p.deployed_at`
+
 func scanPromotion(r pgx.Row) (Promotion, error) {
 	var p Promotion
 	var raw []byte
@@ -473,37 +479,129 @@ func deref(s *string) string {
 	return *s
 }
 
-// List returns promotions, newest first, optionally for one release.
-func (s *Service) List(ctx context.Context, tenant, release string) ([]Promotion, error) {
-	var out []Promotion
-	err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+promoCols+` FROM promotions WHERE ($1 = '' OR release_id::text = $1) ORDER BY requested_at DESC LIMIT 200`, release)
-		if err != nil {
-			return err
-		}
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Promotion, error) { return scanPromotion(r) })
-		return err
-	})
-	return out, err
+// ListedPromotion is a Promotion as the list shows it: with the Service and version of its Release, so a
+// Promotion whose Release is old still says what it moves.
+type ListedPromotion struct {
+	Promotion
+	ServiceID string `json:"service_id"`
+	Version   string `json:"version"`
 }
 
-// Releases lists a Service's releases (or all), newest first.
-func (s *Service) Releases(ctx context.Context, tenant, service string) ([]Release, error) {
-	var out []Release
+// PromotionFilter selects and pages the Promotions list. Zero values mean no filter; Limit must be positive.
+type PromotionFilter struct {
+	Release, State string
+	Limit, Offset  int
+}
+
+// PromotionPage is one page of Promotions with the true size of the whole. Total is every Promotion that passes
+// the filter and States counts the same set without the state filter, so a count per state never depends on
+// which state was asked for or on how many rows fit.
+type PromotionPage struct {
+	Items  []ListedPromotion
+	Total  int
+	States map[string]int
+}
+
+// Promotions lists Promotions, newest request first; ties break on the id so a page never repeats or skips one.
+func (s *Service) Promotions(ctx context.Context, tenant string, f PromotionFilter) (PromotionPage, error) {
+	page := PromotionPage{States: map[string]int{}}
 	err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id::text, service_id::text, version, images, commit_sha, created_by, created_at FROM releases
-			WHERE ($1 = '' OR service_id::text = $1) ORDER BY created_at DESC LIMIT 200`, service)
+		rows, err := tx.Query(ctx, `SELECT `+promoColsP+`, r.service_id::text, r.version FROM promotions p JOIN releases r ON r.id = p.release_id AND r.tenant_id = p.tenant_id
+			WHERE ($1 = '' OR p.release_id::text = $1) AND ($2 = '' OR p.state = $2) ORDER BY p.requested_at DESC, p.id DESC LIMIT $3 OFFSET $4`, f.Release, f.State, f.Limit, f.Offset)
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Release, error) {
+		page.Items, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (ListedPromotion, error) {
+			var x ListedPromotion
+			var raw []byte
+			err := r.Scan(&x.ID, &x.ReleaseID, &x.EnvironmentID, &x.State, &raw, &x.PRURL, &x.Error, &x.RequestedBy, &x.ApprovedBy, &x.RequestedAt, &x.MergedAt, &x.DeployedAt, &x.ServiceID, &x.Version)
+			_ = json.Unmarshal(raw, &x.Decision)
+			return x, err
+		})
+		if err != nil {
+			return err
+		}
+		counts, err := tx.Query(ctx, `SELECT state, count(*) FROM promotions WHERE ($1 = '' OR release_id::text = $1) GROUP BY 1`, f.Release)
+		if err != nil {
+			return err
+		}
+		defer counts.Close()
+		for counts.Next() {
+			var state string
+			var n int
+			if err := counts.Scan(&state, &n); err != nil {
+				return err
+			}
+			page.States[state] = n
+			if f.State == "" || f.State == state {
+				page.Total += n
+			}
+		}
+		return counts.Err()
+	})
+	if page.Items == nil {
+		page.Items = []ListedPromotion{}
+	}
+	return page, err
+}
+
+// ReleaseFilter selects and pages the Releases list. LatestPerService keeps only the newest Release of each
+// Service, which is how a view finds every Service's current Release however many newer ones others have.
+type ReleaseFilter struct {
+	Service          string
+	LatestPerService bool
+	Limit, Offset    int
+}
+
+// ReleasePage is one page of Releases. Total is every Release of the Service filter, and ByService counts them
+// per Service, whatever the page holds.
+type ReleasePage struct {
+	Items     []Release
+	Total     int
+	ByService map[string]int
+}
+
+// Releases lists Releases, newest first; ties break on the id so a page never repeats or skips one.
+func (s *Service) Releases(ctx context.Context, tenant string, f ReleaseFilter) (ReleasePage, error) {
+	page := ReleasePage{ByService: map[string]int{}}
+	const cols = `id::text, service_id::text, version, images, commit_sha, created_by, created_at`
+	from := `releases`
+	if f.LatestPerService {
+		from = `(SELECT DISTINCT ON (service_id) * FROM releases WHERE ($1 = '' OR service_id::text = $1) ORDER BY service_id, created_at DESC, id DESC) latest`
+	}
+	err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+cols+` FROM `+from+` WHERE ($1 = '' OR service_id::text = $1) ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`, f.Service, f.Limit, f.Offset)
+		if err != nil {
+			return err
+		}
+		page.Items, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Release, error) {
 			var x Release
 			var raw []byte
 			err := r.Scan(&x.ID, &x.ServiceID, &x.Version, &raw, &x.CommitSHA, &x.CreatedBy, &x.CreatedAt)
 			_ = json.Unmarshal(raw, &x.Images)
 			return x, err
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		counts, err := tx.Query(ctx, `SELECT service_id::text, count(*) FROM releases WHERE ($1 = '' OR service_id::text = $1) GROUP BY 1`, f.Service)
+		if err != nil {
+			return err
+		}
+		defer counts.Close()
+		for counts.Next() {
+			var svc string
+			var n int
+			if err := counts.Scan(&svc, &n); err != nil {
+				return err
+			}
+			page.ByService[svc] = n
+			page.Total += n
+		}
+		return counts.Err()
 	})
-	return out, err
+	if page.Items == nil {
+		page.Items = []Release{}
+	}
+	return page, err
 }

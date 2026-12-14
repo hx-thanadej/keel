@@ -6,6 +6,8 @@ import { count, plainText } from './labels'
 import { NoMatches, ResultCount } from './ListParts'
 import { useQueryState } from './listQuery'
 
+// One screen of events at a time. Older and newer events replace the list instead of adding to it, so the page
+// holds at most this many rows however far back someone reads; a page that grows with every click gets slower to scroll and to update.
 const PAGE = 50
 
 /** The event types people can filter by, grouped by what they are about and named by what happened. */
@@ -40,8 +42,11 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
   // null until the first page arrives, so "nothing happened" is never said before it is known.
   const [items, setItems] = useState<Activity[] | null>(null)
   const [more, setMore] = useState(false)
+  // The `before` cursor of every page after the first that has been opened, so Newer can go back the way Older came.
+  const [trail, setTrail] = useState<number[]>([])
   const [error, setError] = useState<string | null>(null)
   const firstNew = useRef<string>(undefined)
+  const heading = useRef<HTMLHeadingElement>(null)
 
   const filter = (before?: number) => ({
     actor: actorQuery(actor.trim()) || undefined,
@@ -59,6 +64,7 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
       .then((page) => {
         if (stale) return
         setItems(page)
+        setTrail([])
         setMore(page.length === PAGE)
         setError(null)
       })
@@ -69,22 +75,38 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- filter() is derived from these
   }, [tenantId, actor, type, since])
 
-  // After older events load, keyboard and screen-reader users are put at the first new one, not left on a button that has moved.
+  // After another page of events loads, keyboard and screen-reader users are put at its first event, not left on a button that has moved.
   useEffect(() => {
     if (firstNew.current) document.getElementById(`event-${firstNew.current}`)?.focus()
     firstNew.current = undefined
   }, [items])
 
-  const loadOlder = async () => {
+  const open = async (before: number | undefined, nextTrail: number[]) => {
     try {
-      const page = await api.activities(tenantId, filter(items?.[items.length - 1]?.seq))
+      const page = await api.activities(tenantId, filter(before))
+      if (page.length === 0) {
+        // The last page held exactly 50 events and there is nothing beyond it. Focus would otherwise be lost with the button.
+        setMore(false)
+        heading.current?.focus()
+        return
+      }
       firstNew.current = page[0]?.id
-      setItems((prev) => [...(prev ?? []), ...page])
+      setItems(page)
+      setTrail(nextTrail)
       setMore(page.length === PAGE)
     } catch (e) {
       setError((e as Error).message)
     }
   }
+  const loadOlder = () => {
+    const before = items?.[items.length - 1]?.seq
+    return before === undefined ? undefined : open(before, [...trail, before])
+  }
+  const loadNewer = () => {
+    const back = trail.slice(0, -1)
+    return open(back[back.length - 1], back)
+  }
+  const first = trail.length * PAGE + 1
 
   const days = (items ?? []).reduce<{ key: string; at: string; rows: Activity[] }[]>((acc, a) => {
     const key = dayOf(a.occurred_at)
@@ -127,7 +149,15 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
       {items !== null && items.length === 0 && !error && (on.length > 0 ? <NoMatches lead="No activity matches" filters={on} onClear={() => clear()} /> : <p className="muted">No activity yet.</p>)}
       {items !== null && items.length > 0 && (
         <>
-          <ResultCount>{more ? `Showing the ${items.length} newest events` : items.length === 1 ? 'Showing the only event' : `All ${items.length} events are shown`}</ResultCount>
+          <ResultCount ref={heading}>
+            {trail.length > 0
+              ? `Showing events ${first.toLocaleString('en-GB')} to ${(first + items.length - 1).toLocaleString('en-GB')}, newest first`
+              : more
+                ? `Showing the ${items.length} newest events`
+                : items.length === 1
+                  ? 'Showing the only event'
+                  : `All ${items.length} events are shown`}
+          </ResultCount>
           {days.map((d) => (
             <section key={d.key} className="feed-day">
               <h3>{date(d.at)}</h3>
@@ -161,10 +191,19 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
           ))}
         </>
       )}
-      {more && (
-        <button className="secondary" onClick={loadOlder}>
-          Show {count(PAGE, 'older event')}
-        </button>
+      {(trail.length > 0 || more) && (
+      <div className="toolbar">
+        {trail.length > 0 && (
+          <button className="secondary" onClick={loadNewer}>
+            Show {count(PAGE, 'newer event')}
+          </button>
+        )}
+        {more && (
+          <button className="secondary" onClick={loadOlder}>
+            Show {count(PAGE, 'older event')}
+          </button>
+        )}
+      </div>
       )}
     </section>
   )

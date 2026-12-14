@@ -1,33 +1,44 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, finops, ApiError, type CloudAccount, type Finding, type Recommendation } from './api'
+import { api, finops, ApiError, type CloudAccount, type Finding, type FindingPage, type Recommendation } from './api'
 import { date, dateTime } from './fmt'
 import { count, findingKind, severity } from './labels'
-import { describeFilter, filterFindings, kindOptions, severities, severityCounts, sortFindings, sortNames, sorts, statuses, type FindingFilter } from './findingsList'
+import { describeFilter, kindOptions, passes, severities, sortNames, sorts, statuses, type FindingFilter } from './findingsList'
 import { NoMatches, Pager, ResultCount } from './ListParts'
-import { paginate, useQueryState } from './listQuery'
+import { pageInfo, pageNumber, useQueryState } from './listQuery'
 import { manualSteps, opensPullRequest, ownershipOf, readOnlyReason, recommendationAccounts } from './ownership'
 
 const PAGE = 20
-// The API lists at most this many findings, most urgent first.
-const API_LIMIT = 200
 const defaults = { severity: '', kind: '', status: 'open', overdue: '', sort: 'severity', page: '1' }
 const allowed = { severity: severities, status: statuses, sort: sorts, overdue: ['1'] }
 const statusNames = { open: 'Open', resolved: 'Resolved', all: 'Open and resolved' }
+const total = (n: number) => n.toLocaleString('en-GB')
 
+/**
+ * The inbox. Filtering, sorting and paging happen on the server, which also counts what each choice would show,
+ * so every number on this page is the real one however many Findings the tenant has.
+ */
 export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: string }) {
   const { state: q, set, clear } = useQueryState(defaults, allowed)
   const status = q.status as (typeof statuses)[number]
-  const [items, setItems] = useState<Finding[] | null>(null)
-  // A Finding linked from elsewhere that the inbox's first 200 do not include, fetched on its own.
+  const page = pageNumber(q.page)
+  const want: FindingFilter = { severity: q.severity, kind: q.kind, overdue: q.overdue === '1' }
+  const [data, setData] = useState<FindingPage | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
+  // The Finding a link points at, fetched on its own: it may be on another page or behind a filter.
   const [fetched, setFetched] = useState<{ id: string; finding: Finding | 'missing' }>()
-  const outside = focus !== undefined && items !== null && !items.some((f) => f.id === focus)
-  const linked = outside && fetched?.id === focus ? fetched.finding : null
+  const linked = focus !== undefined && fetched?.id === focus ? fetched.finding : null
+  const pinned = linked && linked !== 'missing' ? linked : null
   const focused = useRef<HTMLElement>(null)
   const consumed = useRef<string | undefined>(undefined)
-  const jumped = useRef<string | undefined>(undefined)
+  const setRef = useRef(set)
+  useEffect(() => {
+    setRef.current = set
+  })
+
   useEffect(() => {
     let stale = false
-    if (!outside) return
+    if (!focus) return
     finops
       .finding(tenantId, focus)
       .then((f) => !stale && setFetched({ id: focus, finding: f }))
@@ -35,20 +46,25 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
     return () => {
       stale = true
     }
-  }, [tenantId, focus, outside])
-  const [error, setError] = useState<string | null>(null)
-  const [reload, setReload] = useState(0)
+  }, [tenantId, focus, reload])
 
   useEffect(() => {
     let stale = false
     finops
-      .findings(tenantId, status)
-      .then((f) => !stale && (setItems(f), setError(null)))
+      .findings(tenantId, { status, severity: q.severity, kind: q.kind, overdue: q.overdue === '1', sort: q.sort, limit: PAGE, offset: (page - 1) * PAGE })
+      .then((p) => {
+        if (stale) return
+        setData(p)
+        setError(null)
+        // A link to a page that has since emptied shows the last page that exists.
+        const last = pageInfo(p.total, page, PAGE).page
+        if (last !== page) setRef.current({ page: String(last) })
+      })
       .catch((e: Error) => !stale && setError(e.message))
     return () => {
       stale = true
     }
-  }, [tenantId, status, reload])
+  }, [tenantId, status, q.severity, q.kind, q.overdue, q.sort, page, reload])
 
   const [recs, setRecs] = useState<Record<string, Recommendation>>({})
   const [accounts, setAccounts] = useState<CloudAccount[]>([])
@@ -63,26 +79,12 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
       .catch(() => setAccounts([]))
   }, [tenantId, reload])
 
-  const want: FindingFilter = { severity: q.severity, kind: q.kind, overdue: q.overdue === '1' }
-  const sorted = sortFindings(filterFindings(items ?? [], want), q.sort as (typeof sorts)[number])
-  const paged = paginate(sorted, q.page, PAGE)
-
-  // A link to a finding opens the page of the list that holds it.
-  useEffect(() => {
-    if (!focus || jumped.current === focus) return
-    const i = sorted.findIndex((f) => f.id === focus)
-    if (i < 0) return
-    jumped.current = focus
-    const page = Math.floor(i / PAGE) + 1
-    if (page !== paged.page) set({ page: String(page) })
-  })
-  const onScreen = paged.rows.some((f) => f.id === focus) || (linked !== null && linked !== 'missing')
   useEffect(() => {
     if (!focused.current || consumed.current === focus) return
     consumed.current = focus
     focused.current.scrollIntoView?.({ block: 'center' })
     focused.current.focus()
-  }, [onScreen, focus])
+  }, [pinned, focus])
 
   const openPR = async (f: Finding) => {
     const r = recs[f.id]
@@ -108,17 +110,22 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
   }
 
   if (error) return <p className="notice error">{error}</p>
-  if (!items) return <p className="muted">Loading findings…</p>
-  const pinned = linked && linked !== 'missing' ? linked : null
-  if (items.length === 0 && !pinned && linked !== 'missing' && status === 'open') return <p className="muted">No open findings.</p>
-
-  const tally = severityCounts(items, want)
-  const kinds = kindOptions(items)
+  if (!data) return <p className="muted">Loading findings…</p>
   const filters = describeFilter(want)
+  if (data.total === 0 && filters.length === 0 && !pinned && linked !== 'missing' && status === 'open') return <p className="muted">No open findings.</p>
+
+  const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, n) => a + n, 0)
+  const all = sum(data.counts.severity)
+  const kinds = kindOptions(data.counts.kind, q.kind)
+  const paged = pageInfo(data.total, page, PAGE)
   const clearFilters = () => clear(['severity', 'kind', 'overdue', 'page'])
+  // A linked Finding that the filters would hide is still shown; the reader is told why it is out of place, and can drop the filters.
+  const hidden = pinned !== null && !passes(pinned, want, status)
+  const showLinked = () => set({ severity: '', kind: '', overdue: '', ...(status !== 'all' && pinned && pinned.status !== status ? { status: 'all' } : {}) })
   const card = (f: Finding) => (
     <FindingCard key={f.id} f={f} rec={recs[f.id]} accounts={accounts} focusRef={f.id === focus ? focused : undefined} onOpenPR={() => openPR(f)} onResolve={() => resolve(f)} />
   )
+  const rows = data.items.filter((f) => f.id !== pinned?.id)
   return (
     <section className="findings">
       {linked === 'missing' && (
@@ -128,18 +135,27 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
       )}
       {pinned && (
         <p className="notice" role="status">
-          The linked Finding is not among the {items.length} Findings listed below, so it is shown first.
+          {hidden ? (
+            <>
+              This finding is hidden by your filters.{' '}
+              <button type="button" className="link" onClick={showLinked}>
+                Clear filters
+              </button>
+            </>
+          ) : (
+            'Showing the finding you linked to first.'
+          )}
         </p>
       )}
       {pinned && card(pinned)}
 
       <div className="chips" role="group" aria-label="Filter by severity">
         <button type="button" className="chip" aria-pressed={q.severity === ''} onClick={() => set({ severity: '' })}>
-          All <strong>{tally.all}</strong>
+          All <strong>{total(all)}</strong>
         </button>
         {severities.map((s) => (
           <button key={s} type="button" className={`chip ${severity(s).cls}`} aria-pressed={q.severity === s} onClick={() => set({ severity: q.severity === s ? '' : s })}>
-            <span aria-hidden>{severity(s).icon}</span> {severity(s).text} <strong>{tally.counts[s]}</strong>
+            <span aria-hidden>{severity(s).icon}</span> {severity(s).text} <strong>{total(data.counts.severity[s] ?? 0)}</strong>
           </button>
         ))}
       </div>
@@ -150,7 +166,7 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
             <option value="">All kinds</option>
             {kinds.map((k) => (
               <option key={k.kind} value={k.kind}>
-                {k.name} ({k.count})
+                {k.name} ({total(k.count)})
               </option>
             ))}
           </select>
@@ -160,7 +176,7 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
           <select value={status} onChange={(e) => set({ status: e.target.value })}>
             {statuses.map((s) => (
               <option key={s} value={s}>
-                {statusNames[s]}
+                {statusNames[s]} ({total(s === 'all' ? data.counts.status.open + data.counts.status.resolved : data.counts.status[s])})
               </option>
             ))}
           </select>
@@ -179,17 +195,16 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
           <input type="checkbox" checked={want.overdue} onChange={(e) => set({ overdue: e.target.checked ? '1' : '' })} /> Overdue only
         </label>
       </form>
-      <ResultCount>{sorted.length === items.length ? count(items.length, 'finding') : `${sorted.length} of ${items.length} ${items.length === 1 ? 'finding' : 'findings'} match`}</ResultCount>
-      {items.length >= API_LIMIT && <p className="meta">Keel lists the {API_LIMIT} most urgent findings at a time. Resolve some to see the rest.</p>}
+      <ResultCount>{filters.length > 0 ? `${total(data.total)} ${data.total === 1 ? 'finding matches' : 'findings match'}` : count(data.total, 'finding')}</ResultCount>
 
-      {sorted.length === 0 ? (
-        items.length === 0 ? (
+      {data.total === 0 ? (
+        filters.length === 0 ? (
           <p className="muted">No {status === 'all' ? '' : `${status} `}findings.</p>
         ) : (
           <NoMatches lead="No findings match" filters={filters} onClear={clearFilters} />
         )
       ) : (
-        paged.rows.filter((f) => f.id !== pinned?.id).map(card)
+        rows.map(card)
       )}
       <Pager page={paged} noun="Findings" onPage={(n) => set({ page: String(n) })} />
     </section>

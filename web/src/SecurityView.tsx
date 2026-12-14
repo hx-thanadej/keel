@@ -27,7 +27,7 @@ export function SecurityView({ tenantId }: { tenantId: string }) {
   useEffect(() => {
     let stale = false
     const ok = <T,>(p: Promise<T>, fallback: T) => p.catch(() => fallback)
-    Promise.all([ok(security.exceptions(tenantId), []), ok(security.vex(tenantId), []), ok(delivery.services(tenantId), []), ok(delivery.releases(tenantId), [])])
+    Promise.all([ok(security.exceptions(tenantId), []), ok(security.vex(tenantId), []), ok(delivery.services(tenantId), []), ok(delivery.releases(tenantId, { limit: 8 }).then((page) => page.items), [])])
       .then(async ([ex, vx, ss, rs]) => {
         const recent = rs.slice(0, 8)
         const att = await Promise.all(recent.map((r) => ok(security.attestations(tenantId, r.id), [])))

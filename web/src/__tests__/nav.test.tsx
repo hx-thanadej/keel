@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import App from '../App'
 import { parseRoute, routeHref } from '../nav'
-import { tat, member, mockFetch, operator, pageNames, tenantRoutes } from './support'
+import { tat, member, findingsEndpoint, mockFetch, operator, pageNames, tenantRoutes } from './support'
 
 afterEach(() => {
   cleanup()
@@ -142,12 +142,11 @@ describe('page in the URL', () => {
     mockFetch({
       '/auth/me': operator,
       ...tenantRoutes,
-      [`/v1/tenants/${tat}/findings`]: {
-        items: [
+      [`/v1/tenants/${tat}/findings`]: (u: URL) => findingsEndpoint([
           { id: 'v1', kind: 'vulnerability', severity: 'critical', status: 'open', title: 'CVE-1 in openssl', detail: {}, first_seen_at: '2026-10-01T00:00:00Z', resolution: null },
           { id: 'v2', kind: 'vulnerability', severity: 'high', status: 'open', title: 'SQL injection in crm-api', detail: {}, first_seen_at: '2026-10-01T00:00:00Z', resolution: null },
-        ],
-      },
+        ])(u),
+      [`/v1/tenants/${tat}/findings/v2`]: { id: 'v2', kind: 'vulnerability', severity: 'high', status: 'open', title: 'SQL injection in crm-api', detail: {}, first_seen_at: '2026-10-01T00:00:00Z', resolution: null },
     })
     render(<App />)
     const card = (await screen.findByText('SQL injection in crm-api')).closest('article') as HTMLElement

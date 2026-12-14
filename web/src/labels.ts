@@ -193,4 +193,4 @@ const roles: Record<string, string> = {
 export const roleName = (r: string) => roles[r] ?? humanize(r)
 
 /** A short plural for a count: `count(5, 'service')` is "5 services". */
-export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+export const count = (n: number, noun: string) => `${n.toLocaleString('en-GB')} ${noun}${n === 1 ? '' : 's'}`

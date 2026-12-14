@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { actorName } from './activityLabels'
 import { count, flowKind, plainText, policyName, stateLabel, subjectName } from './labels'
 import { date, relativeTime } from './fmt'
-import { Pager, SummaryStrip } from './ListParts'
-import { paginate, useQueryState } from './listQuery'
+import { ListHeading, Pager, SummaryStrip } from './ListParts'
+import { pageInfo, pageNumber, paginate, useQueryState } from './listQuery'
 import { groupReleases } from './releaseGroups'
-import { api, delivery, ApiError, type Decision, type Environment, type Flow, type Project, type Promotion, type Release, type ServiceEntry, type Template } from './api'
+import { api, delivery, ApiError, type Decision, type Environment, type Flow, type Project, type Promotion, type PromotionPage, type Release, type ReleasePage, type ServiceEntry, type Template } from './api'
 
 function State({ s }: { s: string }) {
   const l = stateLabel(s)
@@ -39,9 +39,11 @@ function ImageRef({ name, digest }: { name: string; digest: string }) {
 }
 
 const PAGE = 10
-// The API lists at most this many releases, newest first.
-const API_LIMIT = 200
-const defaults = { promotions: '1', runs: '1' }
+// The API lists at most this many runs, newest first. Releases and promotions are paged by the server and counted in full.
+const RUNS_LIMIT = 200
+const defaults = { promotions: '1', runs: '1', approvals: '1' }
+const noReleases: ReleasePage = { items: [], total: 0, by_service: {}, limit: 0, offset: 0 }
+const noPromotions: PromotionPage = { items: [], total: 0, counts: {}, limit: 0, offset: 0 }
 
 const message = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to do that here.' : (e as Error).message)
 
@@ -51,12 +53,29 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
   const [envs, setEnvs] = useState<Environment[]>([])
   const [services, setServices] = useState<ServiceEntry[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
-  const [releases, setReleases] = useState<Release[]>([])
-  const [promotions, setPromotions] = useState<Promotion[]>([])
+  // The newest release of every service, with the true count of each service's releases and of all of them.
+  const [releases, setReleases] = useState<ReleasePage>(noReleases)
+  // Every promotion waiting for an approver; its own total says if there are more than were sent.
+  const [waiting, setWaiting] = useState<PromotionPage>(noPromotions)
+  // The page of promotion history being read; its counts are the true count in every state.
+  const [history, setHistory] = useState<PromotionPage>(noPromotions)
   const [flows, setFlows] = useState<Flow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const { state: q, set } = useQueryState(defaults)
+  const historyPage = pageNumber(q.promotions)
+
+  // The promotion history is a page of the server's list, so it is read again when the page turns.
+  useEffect(() => {
+    let stale = false
+    delivery
+      .promotions(tenantId, { limit: PAGE, offset: (historyPage - 1) * PAGE })
+      .then((p) => !stale && setHistory(p))
+      .catch(() => undefined)
+    return () => {
+      stale = true
+    }
+  }, [tenantId, historyPage, reload])
 
   useEffect(() => {
     let stale = false
@@ -65,11 +84,11 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
       api.projects(tenantId),
       ok(delivery.services(tenantId), []),
       ok(delivery.templates(tenantId), []),
-      ok(delivery.releases(tenantId), []),
-      ok(delivery.promotions(tenantId), []),
+      ok(delivery.releases(tenantId, { latest: 'service' }), noReleases),
+      ok(delivery.promotions(tenantId, { state: 'pending_approval' }), noPromotions),
       ok(delivery.flows(tenantId), []),
     ])
-      .then(async ([ps, ss, ts, rs, prs, fs]) => {
+      .then(async ([ps, ss, ts, rs, ws, fs]) => {
         const es = (await Promise.all(ps.map((p) => ok(api.environments(tenantId, p.id), [])))).flat()
         if (stale) return
         setProjects(ps)
@@ -77,7 +96,7 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
         setServices(ss)
         setTemplates(ts)
         setReleases(rs)
-        setPromotions(prs)
+        setWaiting(ws)
         setFlows(fs)
         setError(null)
       })
@@ -88,11 +107,11 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
   }, [tenantId, reload])
 
   const runs = paginate(flows, q.runs, PAGE)
-  const history = paginate(promotions, q.promotions, PAGE)
+  const approvals = paginate(waiting.items, q.approvals, PAGE)
+  const past = pageInfo(history.total, historyPage, PAGE)
   const again = () => setReload((n) => n + 1)
   const svc = (id: string) => services.find((s) => s.id === id)
   const env = (id: string) => envs.find((e) => e.id === id)
-  const release = (id: string) => releases.find((r) => r.id === id)
   const names = new Map<string, string>(envs.map((e) => [e.id, e.name]))
 
   const approve = async (p: Promotion) => {
@@ -112,8 +131,7 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
     }
   }
 
-  const pending = promotions.filter((p) => p.state === 'pending_approval')
-  const groups = groupReleases(releases, services, promotions)
+  const groups = groupReleases(releases.items, releases.by_service, services, waiting.items)
   const failedRuns = flows.filter((f) => f.state === 'failed').length
   return (
     <section className="delivery">
@@ -122,34 +140,35 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
         label="Delivery summary"
         items={[
           { text: count(services.length, 'service') },
-          { text: count(releases.length, 'release') },
-          pending.length > 0 ? { text: `${pending.length} awaiting approval`, tone: 'warning' } : { text: 'Nothing awaiting approval' },
+          { text: count(releases.total, 'release') },
+          waiting.total > 0 ? { text: `${waiting.total.toLocaleString('en-GB')} awaiting approval`, tone: 'warning' } : { text: 'Nothing awaiting approval' },
           ...(failedRuns > 0 ? [{ text: `${count(failedRuns, 'run')} failed`, tone: 'critical' as const }] : []),
         ]}
       />
-      {pending.length > 0 && (
+      {waiting.total > 0 && (
         <>
-          <h2>Awaiting approval</h2>
-          {pending.map((p) => {
-            const r = release(p.release_id)
-            return (
-              <article key={p.id} className="card finding">
-                <strong>
-                  {svc(r?.service_id ?? '')?.name ?? 'Release'} {r?.version} → {env(p.environment_id)?.name ?? 'environment'}
-                </strong>
-                <span className="meta">Requested by {actorName(p.requested_by)} · passed the <Policy id={p.decision.policy} /> check</span>
-                <button className="primary" onClick={() => approve(p)}>
-                  Approve promotion
-                </button>
-              </article>
-            )
-          })}
+          <ListHeading>Awaiting approval</ListHeading>
+          {approvals.rows.map((p) => (
+            <article key={p.id} className="card finding">
+              <strong>
+                {svc(p.service_id)?.name ?? 'Release'} {p.version} → {env(p.environment_id)?.name ?? 'environment'}
+              </strong>
+              <span className="meta">Requested by {actorName(p.requested_by)} · passed the <Policy id={p.decision.policy} /> check</span>
+              <button className="primary" onClick={() => approve(p)}>
+                Approve promotion
+              </button>
+            </article>
+          ))}
+          <Pager page={approvals} noun="Approval" onPage={(n) => set({ approvals: String(n) })} />
+          {waiting.total > waiting.items.length && <p className="meta">Showing {waiting.items.length.toLocaleString('en-GB')} of {waiting.total.toLocaleString('en-GB')} waiting. Approve some to see the rest.</p>}
         </>
       )}
 
-      <h2>Releases</h2>
-      {releases.length === 0 && <p className="muted">No releases yet. CI creates them after a signed build.</p>}
-      {releases.length >= API_LIMIT && <p className="meta">Keel lists the {API_LIMIT} newest releases at a time, so the oldest of a busy service may not appear.</p>}
+      <ListHeading>Releases</ListHeading>
+      {releases.total === 0 && <p className="muted">No releases yet. CI creates them after a signed build.</p>}
+      {releases.items.length < Object.keys(releases.by_service).length && (
+        <p className="meta">Showing {releases.items.length.toLocaleString('en-GB')} of {Object.keys(releases.by_service).length.toLocaleString('en-GB')} services that have releases.</p>
+      )}
       {groups.map((g) => {
         const card = (r: Release) => <ReleaseCard key={r.id} tenantId={tenantId} release={r} service={g.service} envs={envs.filter((e) => e.project_id === g.service?.project_id)} onDone={again} onError={(m) => setError(m)} />
         return (
@@ -157,45 +176,43 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
             <div className="group-head">
               <h3>{g.service?.name ?? 'Other releases'}</h3>
               <span className="meta" title={date(g.latest.created_at)}>
-                {count(g.older.length + 1, 'release')} · latest {relativeTime(g.latest.created_at)}
+                {count(g.olderCount + 1, 'release')} · latest {relativeTime(g.latest.created_at)}
               </span>
               {g.pending > 0 && <span className="status warning">
                   <span aria-hidden>!</span> {g.pending} awaiting approval
                 </span>}
             </div>
             {card(g.latest)}
-            {g.older.length > 0 && <Older label={count(g.older.length, 'older release')} releases={g.older} render={card} />}
+            {g.olderCount > 0 && <Older tenantId={tenantId} service={g.id} count={g.olderCount} label={count(g.olderCount, 'older release')} render={card} onError={(m) => setError(m)} />}
           </section>
         )
       })}
 
-      {promotions.length > 0 && (
+      {history.total > 0 && (
         <>
-          <h2>Promotions</h2>
-          {history.rows.map((p) => {
-            const r = release(p.release_id)
-            return (
-              <article key={p.id} className="card finding">
-                <State s={p.state} />
-                <strong>
-                  {svc(r?.service_id ?? '')?.slug ?? 'release'} {r?.version} → {env(p.environment_id)?.name ?? 'environment'}
-                </strong>
-                {p.decision.reasons.length > 0 && <span className="meta">Denied: {plainText(p.decision.reasons.join('; '))}</span>}
-                {p.error && <span className="meta">{p.error}</span>}
-                {p.pr_url && (
-                  <a href={p.pr_url} target="_blank" rel="noopener noreferrer">
-                    Pull request
-                  </a>
-                )}
-              </article>
-            )
-          })}
-          <Pager page={history} noun="Promotion" onPage={(n) => set({ promotions: String(n) })} />
+          <ListHeading>Promotions</ListHeading>
+          {history.items.map((p) => (
+            <article key={p.id} className="card finding">
+              <State s={p.state} />
+              <strong>
+                {svc(p.service_id)?.slug ?? 'release'} {p.version} → {env(p.environment_id)?.name ?? 'environment'}
+              </strong>
+              {p.decision.reasons.length > 0 && <span className="meta">Denied: {plainText(p.decision.reasons.join('; '))}</span>}
+              {p.error && <span className="meta">{p.error}</span>}
+              {p.pr_url && (
+                <a href={p.pr_url} target="_blank" rel="noopener noreferrer">
+                  Pull request
+                </a>
+              )}
+            </article>
+          ))}
+          <Pager page={past} noun="Promotion" onPage={(n) => set({ promotions: String(n) })} />
         </>
       )}
 
-      <h2>Runs</h2>
+      <ListHeading>Runs</ListHeading>
       {flows.length === 0 && <p className="muted">No vending or service-creation runs.</p>}
+      {flows.length >= RUNS_LIMIT && <p className="meta">Keel lists the {RUNS_LIMIT} newest runs at a time.</p>}
       {runs.rows.map((f) => (
         <RunCard key={f.id} tenantId={tenantId} flow={f} version={reload} names={names} onRetry={retry} />
       ))}
@@ -241,24 +258,34 @@ function RunCard({ tenantId, flow, version, names, onRetry }: { tenantId: string
   )
 }
 
-/** Folded releases are not rendered until opened, so a service with 200 of them costs one line. Opens ten at a time. */
-function Older({ label, releases, render }: { label: string; releases: Release[]; render: (r: Release) => React.ReactNode }) {
+/** A service's older releases are not on the page, or even fetched, until opened. They then come ten at a time from the server, newest first. */
+function Older({ tenantId, service, count: total, label, render, onError }: { tenantId: string; service: string; count: number; label: string; render: (r: Release) => React.ReactNode; onError: (m: string) => void }) {
   const [open, setOpen] = useState(false)
-  const [shown, setShown] = useState(PAGE)
-  const left = releases.length - shown
+  const [rows, setRows] = useState<Release[]>([])
+  const left = total - rows.length
+  // Offset 0 is the service's latest release, which is already on the page.
+  const more = async () => {
+    try {
+      const page = await delivery.releases(tenantId, { service, limit: PAGE, offset: 1 + rows.length })
+      setRows((prev) => [...prev, ...page.items.filter((r) => !prev.some((p) => p.id === r.id))])
+    } catch (e) {
+      onError(message(e))
+    }
+  }
   return (
     <details className="older" open={open}>
       <summary
         onClick={(e) => {
           e.preventDefault()
+          if (!open && rows.length === 0) void more()
           setOpen((o) => !o)
         }}
       >
         {label}
       </summary>
-      {open && releases.slice(0, shown).map(render)}
+      {open && rows.map(render)}
       {open && left > 0 && (
-        <button type="button" className="secondary" onClick={() => setShown((n) => n + PAGE)}>
+        <button type="button" className="secondary" onClick={more}>
           Show {Math.min(PAGE, left)} more
         </button>
       )}

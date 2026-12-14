@@ -186,7 +186,7 @@ func TestPromotionPathDevThenApprovedProd(t *testing.T) {
 	if d, err := s.Preview(ctx, w.tenant, rel.ID, w.prod); err != nil || d.Allow || d.Reasons[0] != "release is not deployed to dev yet" {
 		t.Fatalf("preview %+v %v", d, err)
 	}
-	if ps, _ := s.List(ctx, w.tenant, rel.ID); len(ps) != 0 {
+	if ps, _ := s.Promotions(ctx, w.tenant, promotion.PromotionFilter{Release: rel.ID, Limit: 200}); len(ps.Items) != 0 {
 		t.Fatal("preview recorded a promotion")
 	}
 	// Straight to prod: denied, nothing opened.

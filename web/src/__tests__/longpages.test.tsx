@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App'
-import { tat, mockFetch, operator, tenantRoutes } from './support'
+import { tat, findingsEndpoint, mockFetch, operator, promotionsEndpoint, releasesEndpoint, tenantRoutes } from './support'
 
 afterEach(() => {
   cleanup()
@@ -41,15 +41,11 @@ describe('Findings', () => {
     finding('f', { severity: 'medium', kind: 'rightsizing', first_seen_at: '2026-10-06T00:00:00Z' }),
     finding('g', { severity: 'high', kind: 'rightsizing', first_seen_at: '2026-10-07T00:00:00Z', due_at: '2026-10-12T00:00:00Z', overdue_at: '2026-10-13T00:00:00Z' }),
   ]
-  const serve = (items: unknown[] = sample) => {
-    const calls = mockFetch({
-      '/auth/me': operator,
-      ...tenantRoutes,
-      [`/v1/tenants/${tat}/findings`]: (u: URL) => ({ items: u.searchParams.get('status') === 'resolved' ? [finding('r', { status: 'resolved', resolution: 'patched in 1.2' })] : items }),
-    })
-    return calls
-  }
+  const resolved = finding('r', { status: 'resolved', resolution: 'patched in 1.2' })
+  const serve = (items: ReturnType<typeof finding>[] = sample, extra: Record<string, unknown> = {}) =>
+    mockFetch({ '/auth/me': operator, ...tenantRoutes, [`/v1/tenants/${tat}/findings`]: findingsEndpoint([...items, resolved]), ...extra })
   const chip = (name: string) => screen.getByRole('button', { name })
+  const asked = (calls: string[]) => calls.filter((c) => c.includes('/findings?')).map((c) => new URLSearchParams(c.split('?')[1]))
 
   it('shows how many findings each severity has, before the list', async () => {
     open('findings')
@@ -60,20 +56,45 @@ describe('Findings', () => {
     expect(screen.getByText('7 findings')).toBeTruthy()
   })
 
-  it('a severity chip filters the list, says how many match and clears on a second press', async () => {
+  // The API once sent only the 200 most urgent findings, so with 2,002 open the chips read Medium 0 and Low 0.
+  // The counts now come from the server, which counts them all; the page only holds twenty rows.
+  it('prints the counts the server sends, not the count of the rows on the page', async () => {
     open('findings')
-    serve()
+    const counts = { severity: { critical: 163, high: 384, medium: 812, low: 643 }, kind: { vulnerability: 1500, secret: 502 }, status: { open: 2002, resolved: 150 } }
+    const calls = mockFetch({
+      '/auth/me': operator,
+      ...tenantRoutes,
+      [`/v1/tenants/${tat}/findings`]: { items: Array.from({ length: 20 }, (_, i) => finding(`c${i}`, { severity: 'critical' })), total: 2002, limit: 20, offset: 0, counts },
+    })
+    render(<App />)
+    await screen.findByText('Finding c0')
+    expect(['All 2,002', 'Critical 163', 'High 384', 'Medium 812', 'Low 643'].every((n) => screen.queryByRole('button', { name: n }))).toBe(true)
+    expect(screen.getByText('2,002 findings')).toBeTruthy()
+    expect(screen.getByText('Showing 1–20 of 2,002')).toBeTruthy()
+    expect(screen.getByText('Page 1 of 101')).toBeTruthy()
+    expect(screen.queryByText(/most urgent/)).toBeNull() // nothing is capped, so there is nothing to disclose
+    expect(asked(calls)[0].get('limit')).toBe('20')
+    expect(screen.getByRole('option', { name: 'Vulnerability (1,500)' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'Open (2,002)' })).toBeTruthy()
+  })
+
+  it('a severity chip asks the server for that severity, says how many match and clears on a second press', async () => {
+    open('findings')
+    const calls = serve()
     render(<App />)
     await screen.findByText('Finding a')
     const entries = window.history.length
     await userEvent.click(chip('High 3'))
     expect(window.history.length).toBe(entries) // a filter click does not add a Back step
-    expect(titles()).toEqual(['Finding a', 'Finding c', 'Finding g'])
-    expect(screen.getByText('3 of 7 findings match')).toBeTruthy()
+    await waitFor(() => expect(titles()).toEqual(['Finding a', 'Finding c', 'Finding g']))
+    expect(asked(calls).at(-1)?.get('severity')).toBe('high')
+    expect(screen.getByText('3 findings match')).toBeTruthy()
     expect(chip('High 3').getAttribute('aria-pressed')).toBe('true')
+    // the other chips keep their numbers: choosing a severity does not change what the choices next to it would show
+    expect(['All 7', 'Critical 1', 'Medium 2', 'Low 1'].every((n) => screen.queryByRole('button', { name: n }))).toBe(true)
     expect(query().get('severity')).toBe('high')
     await userEvent.click(chip('High 3'))
-    expect(screen.getByText('7 findings')).toBeTruthy()
+    await screen.findByText('7 findings')
     expect(query().has('severity')).toBe(false)
   })
 
@@ -83,25 +104,27 @@ describe('Findings', () => {
     render(<App />)
     await screen.findByText('Finding a')
     await userEvent.selectOptions(screen.getByLabelText('Kind'), 'secret')
-    expect(['All 2', 'Critical 1', 'High 1', 'Medium 0', 'Low 0'].every((n) => screen.queryByRole('button', { name: n }))).toBe(true)
+    await screen.findByRole('button', { name: 'All 2' })
+    expect(['Critical 1', 'High 1', 'Medium 0', 'Low 0'].every((n) => screen.queryByRole('button', { name: n }))).toBe(true)
     await userEvent.click(screen.getByLabelText('Overdue only'))
-    expect(titles()).toEqual(['Finding b'])
-    expect(screen.getByText('1 of 7 findings match')).toBeTruthy()
+    await waitFor(() => expect(titles()).toEqual(['Finding b']))
+    expect(screen.getByText('1 finding matches')).toBeTruthy()
     await userEvent.click(chip('High 0'))
-    expect(screen.getByText(/No findings match/)).toBeTruthy()
+    expect(await screen.findByText(/No findings match/)).toBeTruthy()
   })
 
-  it('sorts by severity, age or due date and keeps equal items in the server order', async () => {
+  it('sorts on the server by severity, age or due date and keeps equal items in the server order', async () => {
     open('findings')
-    serve()
+    const calls = serve()
     render(<App />)
     await screen.findByText('Finding a')
     expect(titles()).toEqual(['Finding b', 'Finding a', 'Finding c', 'Finding g', 'Finding e', 'Finding f', 'Finding d'])
     await userEvent.selectOptions(screen.getByLabelText('Sort by'), 'age')
-    expect(titles()).toEqual(['Finding c', 'Finding d', 'Finding b', 'Finding e', 'Finding a', 'Finding f', 'Finding g'])
+    await waitFor(() => expect(titles()).toEqual(['Finding c', 'Finding d', 'Finding b', 'Finding e', 'Finding a', 'Finding f', 'Finding g']))
     await userEvent.selectOptions(screen.getByLabelText('Sort by'), 'due')
-    expect(titles()).toEqual(['Finding b', 'Finding g', 'Finding d', 'Finding c', 'Finding a', 'Finding e', 'Finding f'])
+    await waitFor(() => expect(titles()).toEqual(['Finding b', 'Finding g', 'Finding d', 'Finding c', 'Finding a', 'Finding e', 'Finding f']))
     expect(query().get('sort')).toBe('due')
+    expect(asked(calls).at(-1)?.get('sort')).toBe('due')
   })
 
   it('restores every control from the address, so a reload or a shared link shows the same view', async () => {
@@ -122,10 +145,11 @@ describe('Findings', () => {
 
   it('ignores a value in the address it does not know instead of showing nothing', async () => {
     open('findings', '?severity=banana&sort=sideways&page=-4&kind=')
-    serve()
+    const calls = serve()
     render(<App />)
     await screen.findByText('Finding a')
     expect(titles()).toHaveLength(7)
+    expect(asked(calls)[0].get('severity')).toBeNull()
   })
 
   it('works from the keyboard: a chip toggles on Enter, and the pager moves on Space', async () => {
@@ -135,14 +159,15 @@ describe('Findings', () => {
     await screen.findByText('Finding k0')
     chip('Critical 15').focus()
     await userEvent.keyboard('{Enter}')
+    await screen.findByText('15 findings match')
     expect(chip('Critical 15').getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByText('15 of 45 findings match')).toBeTruthy()
     await userEvent.keyboard('{Enter}')
+    await screen.findByText('45 findings')
     expect(chip('All 45').getAttribute('aria-pressed')).toBe('true')
     const next = screen.getByRole('button', { name: 'Next page' })
     next.focus()
     await userEvent.keyboard(' ')
-    expect(screen.getByText('Page 2 of 3')).toBeTruthy()
+    expect(await screen.findByText('Page 2 of 3')).toBeTruthy()
     expect(query().get('page')).toBe('2')
   })
 
@@ -154,27 +179,55 @@ describe('Findings', () => {
     expect(note.textContent).toMatch(/Low severity/)
     expect(note.textContent).toMatch(/overdue/i)
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    expect(titles()).toHaveLength(7)
+    await waitFor(() => expect(titles()).toHaveLength(7))
     expect(window.location.hash).toBe('#/t/tat/findings')
   })
 
-  it('pages a 2,000-finding list at 20 rows and returns to page 1 when a filter changes', async () => {
+  it('pages a 2,000-finding list from the server at 20 rows and returns to page 1 when a filter changes', async () => {
     open('findings')
-    serve(Array.from({ length: 2000 }, (_, i) => finding(`n${i}`, { severity: (['critical', 'high', 'medium', 'low'] as const)[i % 4] })))
-    const started = performance.now()
+    const calls = serve(Array.from({ length: 2000 }, (_, i) => finding(`n${i}`, { severity: (['critical', 'high', 'medium', 'low'] as const)[i % 4] })))
     render(<App />)
     await screen.findByText('Finding n0')
-    expect(performance.now() - started).toBeLessThan(2000)
     expect(titles()).toHaveLength(20)
-    expect(screen.getByText('2000 findings')).toBeTruthy()
-    expect(screen.getByText('Showing 1–20 of 2000')).toBeTruthy()
+    expect(screen.getByText('2,000 findings')).toBeTruthy()
+    expect(screen.getByText('Showing 1–20 of 2,000')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    await screen.findByText('Showing 21–40 of 2,000')
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    expect(screen.getByText('Showing 41–60 of 2000')).toBeTruthy()
+    await screen.findByText('Showing 41–60 of 2,000')
+    expect(asked(calls).at(-1)?.get('offset')).toBe('40')
     await userEvent.click(chip('Low 500'))
-    expect(screen.getByText('Showing 1–20 of 500')).toBeTruthy()
+    await screen.findByText('Showing 1–20 of 500')
     expect(query().has('page')).toBe(false)
+    expect(asked(calls).at(-1)?.get('offset')).toBe('0')
     expect(document.querySelectorAll('article').length).toBeLessThanOrEqual(20)
+  })
+
+  it('moves focus to the list heading after Next and Previous, also on the last page where Next goes away', async () => {
+    open('findings')
+    serve(Array.from({ length: 45 }, (_, i) => finding(`k${i}`)))
+    render(<App />)
+    await screen.findByText('Finding k0')
+    const heading = () => screen.getByRole('heading', { name: '45 findings' })
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(document.activeElement).toBe(heading())
+    await screen.findByText('Page 2 of 3')
+    screen.getByRole('button', { name: 'Next page' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await screen.findByText('Page 3 of 3')
+    expect((screen.getByRole('button', { name: 'Next page' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(document.activeElement).toBe(heading())
+    await userEvent.click(screen.getByRole('button', { name: 'Previous page' }))
+    expect(document.activeElement).toBe(heading())
+  })
+
+  it('shows the last page that exists when the address asks for one past the end', async () => {
+    open('findings', '?page=99')
+    serve(Array.from({ length: 45 }, (_, i) => finding(`k${i}`)))
+    render(<App />)
+    await screen.findByText('Page 3 of 3')
+    expect(query().get('page')).toBe('3')
+    expect(titles()).toHaveLength(5)
   })
 
   it('shows resolved findings with their reason when asked, read from the server', async () => {
@@ -184,29 +237,43 @@ describe('Findings', () => {
     const card = (await screen.findByText('Finding r')).closest('article') as HTMLElement
     expect(within(card).getByText(/Resolved: patched in 1.2/)).toBeTruthy()
     expect(within(card).queryByRole('button', { name: /Resolve/ })).toBeNull()
-    expect(calls.some((c) => c.includes('findings?status=resolved'))).toBe(true)
+    expect(asked(calls)[0].get('status')).toBe('resolved')
+    expect(screen.getByRole('option', { name: 'Resolved (1)' })).toBeTruthy()
   })
 
-  it('still pins a linked finding that the current page does not show', async () => {
+  it('pins a linked finding first and puts focus on it, however far down the list it is', async () => {
     open('findings', '?finding=zz')
-    mockFetch({
-      '/auth/me': operator,
-      ...tenantRoutes,
-      [`/v1/tenants/${tat}/findings`]: { items: [finding('a')] },
-      [`/v1/tenants/${tat}/findings/zz`]: finding('zz', { title: 'The linked one' }),
-    })
+    serve([finding('a')], { [`/v1/tenants/${tat}/findings/zz`]: finding('zz', { title: 'The linked one' }) })
     render(<App />)
-    expect(await screen.findByText('The linked one')).toBeTruthy()
+    const card = (await screen.findByText('The linked one')).closest('article') as HTMLElement
+    await waitFor(() => expect(document.activeElement).toBe(card))
     expect(titles()).toEqual(['The linked one', 'Finding a'])
   })
 
-  it('moves to the page that holds a linked finding', async () => {
-    open('findings', '?finding=n45')
-    serve(Array.from({ length: 60 }, (_, i) => finding(`n${i}`, { severity: 'low' })))
+  // A link can carry both a filter and a finding the filter hides. It used to show the list with no card and no word.
+  it('says a linked finding is hidden by the filters, still opens it, and drops the filters on request', async () => {
+    open('findings', '?severity=high&finding=zz')
+    serve([finding('a')], { [`/v1/tenants/${tat}/findings/zz`]: finding('zz', { title: 'The linked one', severity: 'critical' }) })
     render(<App />)
-    const card = (await screen.findByText('Finding n45')).closest('article') as HTMLElement
+    const card = (await screen.findByText('The linked one')).closest('article') as HTMLElement
     await waitFor(() => expect(document.activeElement).toBe(card))
-    expect(screen.getByText('Page 3 of 3')).toBeTruthy()
+    expect(screen.getByText(/This finding is hidden by your filters/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(screen.queryByText(/hidden by your filters/)).toBeNull())
+    expect(query().has('severity')).toBe(false)
+    expect(query().get('finding')).toBe('zz')
+    expect(screen.getByText('The linked one')).toBeTruthy()
+  })
+
+  it('also finds a linked finding that is resolved while the list shows open ones', async () => {
+    open('findings', '?finding=zz')
+    serve([finding('a')], { [`/v1/tenants/${tat}/findings/zz`]: finding('zz', { title: 'Already fixed', status: 'resolved', resolution: 'patched' }) })
+    render(<App />)
+    await screen.findByText('Already fixed')
+    expect(screen.getByText(/hidden by your filters/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(query().get('status')).toBe('all'))
+    expect(screen.queryByText(/hidden by your filters/)).toBeNull()
   })
 })
 
@@ -226,15 +293,15 @@ describe('Delivery', () => {
     { id: 's-web', project_id: 'p1', slug: 'crm-web', name: 'CRM Web', repository: '', template: 'go' },
     { id: 's-job', project_id: 'p1', slug: 'crm-jobs', name: 'CRM Jobs', repository: '', template: 'go' },
   ]
-  const pending = (id: string, release: string) => ({ id, release_id: release, environment_id: 'e1', state: 'pending_approval', decision: { allow: true, reasons: [], needs_approval: true, policy: 'keel-promotion@1' }, pr_url: null, error: null, requested_by: 'user:eng@harmonyx.co', requested_at: '2026-10-02T00:00:00Z' })
-  const routes = (promotions: unknown[] = [], flows: unknown[] = []) => ({
+  const pending = (id: string, release: string) => ({ id, release_id: release, service_id: releases.find((r) => r.id === release)?.service_id ?? '', version: releases.find((r) => r.id === release)?.version ?? '', environment_id: 'e1', state: 'pending_approval', decision: { allow: true, reasons: [], needs_approval: true, policy: 'keel-promotion@1' }, pr_url: null, error: null, requested_by: 'user:eng@harmonyx.co', requested_at: '2026-10-02T00:00:00Z' })
+  const routes = (promotions: { state: string; requested_at: string }[] = [], flows: unknown[] = []) => ({
     '/auth/me': operator,
     ...tenantRoutes,
     [`/v1/tenants/${tat}/projects`]: { items: [{ id: 'p1', team_id: 't', name: 'CRM', slug: 'crm' }] },
     [`/v1/tenants/${tat}/projects/p1/environments`]: { items: [{ id: 'e1', project_id: 'p1', name: 'Production' }] },
     [`/v1/tenants/${tat}/services`]: { items: services },
-    [`/v1/tenants/${tat}/releases`]: { items: releases },
-    [`/v1/tenants/${tat}/promotions`]: { items: promotions },
+    [`/v1/tenants/${tat}/releases`]: releasesEndpoint(releases),
+    [`/v1/tenants/${tat}/promotions`]: promotionsEndpoint(promotions),
     [`/v1/tenants/${tat}/flows`]: { items: flows },
   })
   const group = (name: string) => screen.getByRole('region', { name })
@@ -258,11 +325,11 @@ describe('Delivery', () => {
     render(<App />)
     await screen.findByText('CRM API 1.14.0')
     await userEvent.click(within(group('CRM API')).getByText('13 older releases'))
-    expect(screen.getByText('CRM API 1.13.0')).toBeTruthy()
+    expect(await screen.findByText('CRM API 1.13.0')).toBeTruthy()
     expect(screen.getByText('CRM API 1.4.0')).toBeTruthy()
     expect(screen.queryByText('CRM API 1.3.0')).toBeNull()
     await userEvent.click(within(group('CRM API')).getByRole('button', { name: 'Show 3 more' }))
-    expect(screen.getByText('CRM API 1.1.0')).toBeTruthy()
+    expect(await screen.findByText('CRM API 1.1.0')).toBeTruthy()
     await userEvent.click(within(group('CRM API')).getByText('13 older releases'))
     expect(screen.queryByText('CRM API 1.13.0')).toBeNull()
   })
@@ -305,13 +372,86 @@ describe('Delivery', () => {
   it('pages the promotion history instead of listing every one', async () => {
     open('delivery')
     const done = Array.from({ length: 25 }, (_, i) => ({ ...pending(`h${i}`, 'job1'), state: 'merged', requested_at: '2026-10-02T00:00:00Z' }))
-    mockFetch(routes(done))
+    const calls = mockFetch(routes(done))
     render(<App />)
     await screen.findByText('CRM API 1.14.0')
-    expect(screen.getAllByText(/^crm-jobs 1\.9\.0 →/)).toHaveLength(10)
+    expect(await screen.findAllByText(/^crm-jobs 1\.9\.0 →/)).toHaveLength(10)
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    expect(screen.getByText('Page 2 of 3')).toBeTruthy()
+    expect(await screen.findByText('Page 2 of 3')).toBeTruthy()
     expect(query().get('promotions')).toBe('2')
+    expect(calls.some((c) => c.includes('/promotions?limit=10&offset=10'))).toBe(true)
+    expect(screen.getAllByText(/^crm-jobs 1\.9\.0 →/)).toHaveLength(10)
+  })
+
+  // The API once sent the newest 200 releases and promotions, so a busy tenant read "200 releases" for 336.
+  it('prints the true number of releases and of releases per service, not what the first response held', async () => {
+    open('delivery')
+    const all = releasesEndpoint(releases)
+    const calls = mockFetch({
+      ...routes(),
+      [`/v1/tenants/${tat}/releases`]: (u: URL) => {
+        const page = all(u)
+        return { ...page, total: 336, by_service: { 's-api': 250, 's-web': 85, 's-job': 1 } }
+      },
+    })
+    render(<App />)
+    await screen.findByText('CRM API 1.14.0')
+    const strip = screen.getByRole('list', { name: 'Delivery summary' })
+    expect(within(strip).getAllByRole('listitem')[1].textContent).toBe('336 releases')
+    expect(within(group('CRM API')).getByText('249 older releases')).toBeTruthy()
+    expect(within(group('CRM API')).getByText(/250 releases · latest/)).toBeTruthy()
+    await userEvent.click(within(group('CRM API')).getByText('249 older releases'))
+    await screen.findByText('CRM API 1.13.0')
+    expect(calls).toContain(`/v1/tenants/${tat}/releases?service=s-api&limit=10&offset=1`)
+    expect(screen.getByRole('button', { name: 'Show 10 more' })).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/200 newest/)
+  })
+
+  it('names the service and version of a waiting promotion whose release is not in the newest releases', async () => {
+    open('delivery')
+    mockFetch({
+      ...routes(),
+      [`/v1/tenants/${tat}/promotions`]: (u: URL) => ({
+        items: u.searchParams.get('state') ? [{ ...pending('old', 'gone'), service_id: 's-job', version: '0.0.1' }] : [],
+        total: u.searchParams.get('state') ? 1 : 0,
+        counts: { pending_approval: 1 },
+        limit: 200,
+        offset: 0,
+      }),
+    })
+    render(<App />)
+    expect(await screen.findByText('CRM Jobs 0.0.1 → Production')).toBeTruthy()
+  })
+
+  it('counts the promotions waiting from the server and says when it shows fewer than there are', async () => {
+    open('delivery')
+    mockFetch({
+      ...routes(),
+      [`/v1/tenants/${tat}/promotions`]: (u: URL) => ({
+        items: u.searchParams.get('state') ? Array.from({ length: 12 }, (_, i) => pending(`w${i}`, 'job1')) : [],
+        total: u.searchParams.get('state') ? 230 : 0,
+        counts: { pending_approval: 230 },
+        limit: 200,
+        offset: 0,
+      }),
+    })
+    render(<App />)
+    await screen.findByText('CRM API 1.14.0')
+    const strip = screen.getByRole('list', { name: 'Delivery summary' })
+    expect(within(strip).getAllByRole('listitem').map((li) => li.textContent)).toContain('230 awaiting approval')
+    expect(screen.getByText(/Showing 12 of 230 waiting/)).toBeTruthy()
+    expect(screen.getByText('Page 1 of 2')).toBeTruthy()
+  })
+
+  it('moves focus to the list heading after Next and Previous on the promotion history', async () => {
+    open('delivery')
+    const done = Array.from({ length: 25 }, (_, i) => ({ ...pending(`h${i}`, 'job1'), state: 'merged', requested_at: '2026-10-02T00:00:00Z' }))
+    mockFetch(routes(done))
+    render(<App />)
+    await screen.findAllByText(/^crm-jobs 1\.9\.0 →/)
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    await screen.findByText('Page 2 of 3')
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Promotions' }))
   })
 
   it('pages the runs and reads the steps only of the runs on screen', async () => {
@@ -392,19 +532,67 @@ describe('Activity', () => {
     expect(query().get('who')).toBe('demo@harmonyx.co')
   })
 
-  it('loads older events 50 at a time, says how many are shown and moves focus to the first new one', async () => {
+  it('shows older events 50 at a time, says which ones, and moves focus to the first of the new page', async () => {
     open('activity')
     serve(many(120))
     render(<App />)
     await screen.findByText('Showing the 50 newest events')
     expect(feedRows()).toHaveLength(50)
     await userEvent.click(screen.getByRole('button', { name: 'Show 50 older events' }))
-    expect(await screen.findByText('Showing the 100 newest events')).toBeTruthy()
-    expect(feedRows()).toHaveLength(100)
-    await waitFor(() => expect(document.activeElement).toBe(feedRows()[50]))
+    expect(await screen.findByText('Showing events 51 to 100, newest first')).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(feedRows()[0]))
+    expect(feedRows()[0].id).toBe('event-id-70')
     await userEvent.click(screen.getByRole('button', { name: 'Show 50 older events' }))
-    expect(await screen.findByText('All 120 events are shown')).toBeTruthy()
+    expect(await screen.findByText('Showing events 101 to 120, newest first')).toBeTruthy()
+    expect(feedRows()).toHaveLength(20)
     expect(screen.queryByRole('button', { name: /older events/ })).toBeNull()
+  })
+
+  // Every click used to add 50 rows to the page, so reading 1,227 events left 15,000 elements in the document.
+  it('never holds more than one page of events in the document, however far back it is read', async () => {
+    open('activity')
+    serve(many(1227))
+    render(<App />)
+    await screen.findByText('Showing the 50 newest events')
+    let widest = 0
+    for (let i = 0; i < 24; i++) {
+      await userEvent.click(screen.getByRole('button', { name: 'Show 50 older events' }))
+      await waitFor(() => expect(feedRows()[0].id).toBe(`event-id-${1227 - 50 * (i + 1)}`))
+      widest = Math.max(widest, feedRows().length)
+    }
+    expect(widest).toBe(50)
+    expect(screen.getByText('Showing events 1,201 to 1,227, newest first')).toBeTruthy()
+    expect(feedRows()).toHaveLength(27)
+  })
+
+  it('goes back to newer events, and starts again from the newest when a filter changes', async () => {
+    open('activity')
+    serve(many(120))
+    render(<App />)
+    await screen.findByText('Showing the 50 newest events')
+    await userEvent.click(screen.getByRole('button', { name: 'Show 50 older events' }))
+    await screen.findByText('Showing events 51 to 100, newest first')
+    await userEvent.click(screen.getByRole('button', { name: 'Show 50 newer events' }))
+    await screen.findByText('Showing the 50 newest events')
+    expect(feedRows()[0].id).toBe('event-id-120')
+    expect(screen.queryByRole('button', { name: /newer events/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Show 50 older events' }))
+    await screen.findByText('Showing events 51 to 100, newest first')
+    await userEvent.selectOptions(screen.getByLabelText('What happened'), 'keel.cloud_connection.tested')
+    await screen.findByText('Showing the 50 newest events')
+    expect(screen.queryByRole('button', { name: /newer events/ })).toBeNull()
+  })
+
+  it('keeps focus on the page when the last click finds that exactly 50 events were all there was', async () => {
+    open('activity')
+    serve(many(50))
+    render(<App />)
+    await screen.findByText('Showing the 50 newest events')
+    const older = screen.getByRole('button', { name: 'Show 50 older events' })
+    older.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /older events/ })).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'All 50 events are shown' }))
   })
 
   it('says which filters hid everything and clears them', async () => {

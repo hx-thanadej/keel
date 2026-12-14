@@ -45,14 +45,27 @@ export function useQueryState<K extends string>(defaults: Record<K, string>, all
   return { state, set, clear }
 }
 
-export type Page<T> = { rows: T[]; page: number; pages: number; from: number; to: number; total: number }
+/** Where a page sits in a list of `total` rows. */
+export type PageInfo = { page: number; pages: number; from: number; to: number; total: number }
+export type Page<T> = PageInfo & { rows: T[] }
 
-/** One page of a list. A page past the end reads as the last one, so a stale link still shows something. */
-export function paginate<T>(items: readonly T[], requested: string | number, size: number): Page<T> {
-  const total = items.length
-  const pages = Math.max(1, Math.ceil(total / size))
+/** The page number a link asks for: a whole number from 1, and 1 for anything else. */
+export const pageNumber = (requested: string | number) => {
   const asked = Math.floor(Number(requested))
-  const page = Math.min(pages, Number.isFinite(asked) && asked >= 1 ? asked : 1)
+  return Number.isFinite(asked) && asked >= 1 ? asked : 1
+}
+
+/** Where page `requested` sits in `total` rows. A page past the end reads as the last one, so a stale link still shows something. */
+export function pageInfo(total: number, requested: string | number, size: number): PageInfo {
+  const pages = Math.max(1, Math.ceil(total / size))
+  const page = Math.min(pages, pageNumber(requested))
   const start = (page - 1) * size
-  return { rows: items.slice(start, start + size), page, pages, from: total === 0 ? 0 : start + 1, to: Math.min(total, start + size), total }
+  return { page, pages, from: total === 0 ? 0 : start + 1, to: Math.min(total, start + size), total }
+}
+
+/** One page of a list held in memory. */
+export function paginate<T>(items: readonly T[], requested: string | number, size: number): Page<T> {
+  const info = pageInfo(items.length, requested, size)
+  const start = (info.page - 1) * size
+  return { ...info, rows: items.slice(start, start + size) }
 }

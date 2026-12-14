@@ -1,14 +1,20 @@
-import { useRef, type ReactNode } from 'react'
-import type { Page } from './listQuery'
+import { useRef, type ReactNode, type Ref } from 'react'
+import type { PageInfo } from './listQuery'
 
 /** "Showing 21–40 of 187" with Previous and Next. Nothing at all while everything fits on one page. */
-export function Pager({ page, noun, onPage }: { page: Page<unknown>; noun: string; onPage: (n: number) => void }) {
+export function Pager({ page, noun, onPage }: { page: PageInfo; noun: string; onPage: (n: number) => void }) {
   const nav = useRef<HTMLElement>(null)
   if (page.pages <= 1) return null
-  // The pager sits under the list, so without this a click on Next would leave the reader looking at the end of the new page.
+  // The pager sits under the list, so a click on Next would leave the reader looking at the end of the new page, and
+  // on the last page the button they pressed is disabled and takes focus with it. Focus goes to the list's heading instead.
   const go = (n: number) => {
     onPage(n)
-    nav.current?.closest('section')?.scrollIntoView?.({ block: 'start' })
+    let heading = nav.current?.previousElementSibling
+    while (heading && !heading.matches('[data-list-heading]')) heading = heading.previousElementSibling
+    if (heading instanceof HTMLElement) {
+      heading.scrollIntoView?.({ block: 'start' })
+      heading.focus({ preventScroll: true })
+    }
   }
   return (
     <nav className="pager" aria-label={`${noun} pages`} ref={nav}>
@@ -17,7 +23,7 @@ export function Pager({ page, noun, onPage }: { page: Page<unknown>; noun: strin
       </button>
       <span>
         <span>
-          Showing {page.from}–{page.to} of {page.total}
+          Showing {page.from.toLocaleString('en-GB')}–{page.to.toLocaleString('en-GB')} of {page.total.toLocaleString('en-GB')}
         </span>
         <span className="muted"> · </span>
         <span>
@@ -31,11 +37,18 @@ export function Pager({ page, noun, onPage }: { page: Page<unknown>; noun: strin
   )
 }
 
-/** Said aloud when it changes, so the person who just filtered hears what is left. */
-export const ResultCount = ({ children }: { children: ReactNode }) => (
-  <p className="result-count" aria-live="polite">
+/** The heading of a list. Paging moves focus here, so it can take focus without being a stop in the Tab order. */
+export const ListHeading = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <h2 className={className} tabIndex={-1} data-list-heading>
     {children}
-  </p>
+  </h2>
+)
+
+/** The heading that says how many rows there are. Said aloud when it changes, so the person who just filtered hears what is left. */
+export const ResultCount = ({ children, ref }: { children: ReactNode; ref?: Ref<HTMLHeadingElement> }) => (
+  <h2 className="result-count" tabIndex={-1} data-list-heading aria-live="polite" ref={ref}>
+    {children}
+  </h2>
 )
 
 /** What is left when filters hide every row: says which filters did it and offers to drop them. */
