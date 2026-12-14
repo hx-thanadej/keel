@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import App from '../App'
 import { buildSteps, type Facts } from '../setup'
 import { home, tat, member, mockFetch, operator, tenantRoutes, type Routes } from './support'
@@ -202,5 +203,27 @@ describe('buildSteps', () => {
   it('has no connection step unless connections were asked for', () => {
     expect(buildSteps(base, 'harmonyx').map((s) => s.id)).toEqual(['accounts', 'bill', 'budget', 'access', 'ci'])
     expect(buildSteps({ ...base, connections: ok([]) }, 'harmonyx').map((s) => s.id)[0]).toBe('connection')
+  })
+})
+
+describe('Getting started: switching tenant on Budgets', () => {
+  const routes = (): Routes => ({ '/auth/me': operator, ...tenantRoutes, '/v1/cloud-connections': { items: [] }, ...empty(home), ...done(tat) })
+  const setupNav = () => screen.getByRole('navigation', { name: 'Tenants' })
+
+  it('drops the old tenant checklist and shows the new tenant one, both ways', async () => {
+    window.location.hash = '#/t/harmonyx/budgets'
+    mockFetch(routes())
+    render(<App />)
+    expect(within(await checklist()).getByText('0 of 6 steps done')).toBeTruthy()
+
+    await userEvent.click(within(setupNav()).getByRole('link', { name: 'TAT' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'TAT' })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull())
+    expect(screen.getAllByText('Setup complete')).toHaveLength(1)
+
+    await userEvent.click(within(setupNav()).getByRole('link', { name: /HarmonyX/ }))
+    await waitFor(() => expect(screen.queryByText('Setup complete')).toBeNull())
+    expect(screen.getAllByRole('region', { name: 'Getting started' })).toHaveLength(1)
+    expect(within(await checklist()).getByText('0 of 6 steps done')).toBeTruthy()
   })
 })

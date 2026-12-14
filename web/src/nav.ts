@@ -26,7 +26,13 @@ export function routeHref(r: { tenant: string; tab: Tab; finding?: string }): st
 export function parseRoute(hash: string): Route {
   const m = /^#\/t\/([^/?]+)(?:\/([^/?]+))?(?:\?(.*))?$/.exec(hash)
   if (!m) return {}
-  const route: Route = { tenant: decodeURIComponent(m[1]) }
+  let tenant: string
+  try {
+    tenant = decodeURIComponent(m[1])
+  } catch {
+    return {} // a typed or damaged address (a lone %) reads as a bare one; the shell then opens the first tenant on Budgets
+  }
+  const route: Route = { tenant }
   if (m[2] && isTab(m[2])) route.tab = m[2]
   const finding = new URLSearchParams(m[3]).get('finding')
   if (route.tab && finding) route.finding = finding

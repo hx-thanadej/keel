@@ -117,8 +117,8 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
             <h1>{current.name}</h1>
             {active === 'budgets' && (
               <>
-                <GettingStarted key={current.id} tenantId={current.id} tenantSlug={current.slug} canManageConnections={showConnections} />
-                <BudgetsView key={current.id} tenantId={current.id} />
+                <GettingStarted key={`setup-${current.id}`} tenantId={current.id} tenantSlug={current.slug} canManageConnections={showConnections} />
+                <BudgetsView key={`budgets-${current.id}`} tenantId={current.id} />
               </>
             )}
             {active === 'costs' && <CostsView key={current.id} tenantId={current.id} />}

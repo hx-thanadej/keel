@@ -32,6 +32,21 @@ describe('route in the URL', () => {
     expect(parseRoute('#/t/tat/not-a-page')).toEqual({ tenant: 'tat' })
   })
 
+  it.each([['#/t/%/budgets'], ['#/t/%E0%A4%A/budgets'], ['#/t/%'], ['#/t/%zz/costs?finding=x'], ['#/t/'], ['#/t'], ['#'], ['#/']])('treats the malformed or empty address %s as a bare one', (hash) => {
+    expect(parseRoute(hash)).toEqual({})
+  })
+
+  it('treats an extremely long address as bare without throwing', () => {
+    expect(parseRoute(`#/t/${'a'.repeat(100_000)}/budgets`)).toMatchObject({ tab: 'budgets' })
+    expect(parseRoute(`#/t/${'%'.repeat(100_000)}/budgets`)).toEqual({})
+    expect(parseRoute(`#/t/x/budgets?finding=${'%'.repeat(100_000)}`)).toEqual({ tenant: 'x', tab: 'budgets', finding: '%'.repeat(100_000) })
+    expect(() => parseRoute(`#${'/'.repeat(100_000)}`)).not.toThrow()
+  })
+
+  it('still decodes a valid escaped tenant', () => {
+    expect(parseRoute('#/t/a%20b/costs')).toEqual({ tenant: 'a b', tab: 'costs' })
+  })
+
   it('round trips every page', () => {
     for (const name of pageNames) {
       const tab = name === 'Projects' ? 'projects' : (name.toLowerCase() as never)
@@ -101,6 +116,14 @@ describe('page in the URL', () => {
     mockFetch({ '/auth/me': member, ...tenantRoutes })
     render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: 'TAT' })).toBeTruthy()
+    expect(current()).toBe('Budgets')
+  })
+
+  it.each([['#/t/%/budgets'], ['#/t/%E0%A4%A/budgets']])('shows the first tenant and Budgets, not a blank page, for %s', async (hash) => {
+    window.location.hash = hash
+    mockFetch({ '/auth/me': operator, ...tenantRoutes })
+    render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'HarmonyX' })).toBeTruthy()
     expect(current()).toBe('Budgets')
   })
 
