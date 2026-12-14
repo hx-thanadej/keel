@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { finops, fmtMoney, type DailyCost } from './api'
 import { Breakdown } from './Breakdown'
+import { providerName } from './labels'
 import { NoCostsForMonth } from './BillSyncStatus'
 
 const thisMonth = () => new Date().toISOString().slice(0, 7)
@@ -30,7 +31,7 @@ export function CostsView({ tenantId }: { tenantId: string }) {
   const totals = useMemo(() => {
     const m = new Map<string, { scope: string; currency: string; billed: number; effective: number }>()
     for (const r of rows ?? []) {
-      const k = `${r.project_slug ?? '(unallocated)'} · ${r.environment_name || '—'} · ${r.provider}`
+      const k = `${r.project_slug ?? 'Unallocated'} · ${r.environment_name || '—'} · ${providerName(r.provider)}`
       const cur = m.get(k + r.currency) ?? { scope: k, currency: r.currency, billed: 0, effective: 0 }
       cur.billed += Number(r.billed)
       cur.effective += Number(r.effective ?? r.billed)

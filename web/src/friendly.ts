@@ -1,8 +1,5 @@
 import { ApiError } from './api'
-
-const providerNames: Record<string, string> = { tencent: 'Tencent', aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', alibaba: 'Alibaba Cloud' }
-
-export const providerName = (p: string) => providerNames[p] ?? p
+import { providerName } from './labels'
 
 /** What the message is about, so a rewrite can name it. */
 export type ErrorContext = { provider?: string; org?: string }

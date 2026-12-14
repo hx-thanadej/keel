@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { explainMonth, explainRun, relativeTime, EMPTY_NEXT, type SyncMonth, type SyncStatus } from '../billSync'
+import { explainMonth, explainRun, EMPTY_NEXT, type SyncMonth, type SyncStatus } from '../billSync'
+import { dateTime, relativeTime } from '../fmt'
 import { BillSyncPanel } from '../BillSyncStatus'
 import { CostsView } from '../CostsView'
 import { BudgetsView } from '../BudgetsView'
@@ -132,7 +133,7 @@ describe('BillSyncPanel', () => {
     const t = within(payer).getByText('12 minutes ago')
     expect(t.tagName).toBe('TIME')
     expect(t.getAttribute('dateTime')).toBe(ago(12))
-    expect(t.getAttribute('title')).toBe(new Date(ago(12)).toLocaleString())
+    expect(t.getAttribute('title')).toBe(dateTime(ago(12)))
     expect(within(payer).getAllByText('No costs found').length).toBeGreaterThan(0)
     expect(within(payer).getAllByText('No costs found for September 2026')).toHaveLength(1)
     expect(within(payer).getAllByText(EMPTY_NEXT).length).toBeGreaterThan(0)

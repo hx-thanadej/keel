@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, visibleTenantIds, type Principal, type Tenant } from './api'
 import { TenantView } from './TenantView'
+import { actorName } from './activityLabels'
 import { ActivityFeed } from './ActivityFeed'
 import { BudgetsView } from './BudgetsView'
 import { CostsView } from './CostsView'
@@ -61,7 +62,7 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
       <header>
         <strong>Keel</strong>
         <span className="who" title={me.subject}>
-          {me.subject.replace(/^user:/, '')}
+          {actorName(me.subject)}
           {me.mfa ? ' · MFA' : ''}
         </span>
         <button className="link" onClick={signOut}>

@@ -1,6 +1,8 @@
 import { useEffect, useId, useState } from 'react'
 import { accessApi, api, type DiscoveredAccount, type Registration, type RegistrationOutcome, type Team, type Tenant } from './api'
-import { friendly, isStatus, providerName } from './friendly'
+import { friendly, isStatus } from './friendly'
+import { date } from './fmt'
+import { providerName } from './labels'
 
 /** Providers Keel can list member accounts for. */
 const discoverable = ['tencent']
@@ -12,7 +14,7 @@ type Report = { done?: string; failures: string[] }
 type TeamChoice = { kind: 'existing'; id: string } | { kind: 'new'; name: string }
 
 const keyOf = (a: { provider: string; external_id: string }) => `${a.provider}/${a.external_id}`
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+const day = date
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const slugify = (name: string) =>
   name

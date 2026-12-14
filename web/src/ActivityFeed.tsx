@@ -1,7 +1,24 @@
 import { useEffect, useState } from 'react'
 import { api, type Activity } from './api'
+import { activityCategory, activityTypes, describeActivity } from './activityLabels'
+import { dateTime, relativeTime } from './fmt'
+import { plainText } from './labels'
 
 const PAGE = 50
+
+/** The event types people can filter by, grouped by what they are about and named by what happened. */
+const groups = Object.entries(
+  Object.keys(activityTypes).reduce<Record<string, { type: string; name: string }[]>>((acc, type) => {
+    const phrase = describeActivity({ type, actor_uid: '' }).phrase
+    ;(acc[activityCategory(type)] ??= []).push({ type, name: phrase.charAt(0).toUpperCase() + phrase.slice(1) })
+    return acc
+  }, {}),
+)
+  .map(([category, options]) => [category, options.sort((a, b) => a.name.localeCompare(b.name))] as const)
+  .sort(([a], [b]) => a.localeCompare(b))
+
+/** People type an email; the API knows the actor as `user:<email>`. */
+const actorQuery = (v: string) => (v.includes('@') && !v.includes(':') ? `user:${v}` : v)
 
 export function ActivityFeed({ tenantId }: { tenantId: string }) {
   const [actor, setActor] = useState('')
@@ -12,8 +29,8 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
   const [error, setError] = useState<string | null>(null)
 
   const filter = (before?: number) => ({
-    actor: actor.trim() || undefined,
-    type: type.trim() || undefined,
+    actor: actorQuery(actor.trim()) || undefined,
+    type: type || undefined,
     since: since ? new Date(since).toISOString() : undefined,
     before,
     limit: PAGE,
@@ -51,12 +68,23 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
     <section>
       <form className="filters" onSubmit={(e) => e.preventDefault()}>
         <label>
-          Actor
-          <input value={actor} onChange={(e) => setActor(e.target.value)} placeholder="user:alice@example.com" />
+          Who
+          <input value={actor} onChange={(e) => setActor(e.target.value)} placeholder="alice@example.com" />
         </label>
         <label>
-          Type
-          <input value={type} onChange={(e) => setType(e.target.value)} placeholder="keel.project.created" />
+          What happened
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">All activity</option>
+            {groups.map(([category, options]) => (
+              <optgroup key={category} label={category}>
+                {options.map((o) => (
+                  <option key={o.type} value={o.type}>
+                    {o.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
         </label>
         <label>
           Since
@@ -72,11 +100,23 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
             const failed = a.event.data.status_id !== 1
             return (
               <li key={a.id} className={failed ? 'failed' : undefined}>
-                <time dateTime={a.occurred_at}>{new Date(a.occurred_at).toLocaleString()}</time>
-                <span className="type">{a.type}</span>
-                <span className="actor">{a.actor_uid}</span>
+                <time dateTime={a.occurred_at} title={relativeTime(a.occurred_at)}>
+                  {dateTime(a.occurred_at)}
+                </time>
+                <span className="what">{describeActivity(a).sentence}</span>
                 {a.event.data.why?.reason && <span className="why">“{a.event.data.why.reason}”</span>}
-                {failed && <span className="detail">{a.event.data.status_detail}</span>}
+                {failed && <span className="detail">{a.event.data.status_detail ? plainText(a.event.data.status_detail) : 'This did not go through.'}</span>}
+                <details className="raw">
+                  <summary>Details</summary>
+                  <dl className="meta">
+                    <dt>Event type</dt>
+                    <dd className="mono">{a.type}</dd>
+                    <dt>Done by</dt>
+                    <dd className="mono">{a.actor_uid}</dd>
+                    <dt>Operation</dt>
+                    <dd className="mono">{a.operation}</dd>
+                  </dl>
+                </details>
               </li>
             )
           })}

@@ -90,14 +90,18 @@ button.secondary { margin-top: 12px; padding: 6px 12px; background: var(--surfac
 .account { overflow-wrap: anywhere; }
 
 .filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.filters select, .filters input { width: 100%; }
 .filters label { display: grid; gap: 2px; min-width: 0; font-size: 0.85em; color: var(--muted); }
 .feed { list-style: none; margin: 0; padding: 0; }
 .feed li { display: grid; grid-template-columns: 170px 1fr; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
-.feed time { color: var(--muted); font-size: 0.85em; grid-row: span 3; }
-.feed .type { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
-.feed .actor { color: var(--muted); overflow-wrap: anywhere; }
+.feed time { color: var(--muted); font-size: 0.85em; grid-row: span 4; }
+.feed .what { overflow-wrap: anywhere; }
 .feed .why, .feed .detail { font-size: 0.9em; }
-.feed li.failed .type, .feed .detail { color: var(--danger); }
+.feed li.failed .what, .feed .detail { color: var(--danger); }
+.raw { font-size: 0.85em; }
+.raw summary { cursor: pointer; color: var(--accent); width: max-content; }
+.raw dl { margin: 6px 0 0; }
+.raw dd { margin: 0 0 4px; overflow-wrap: anywhere; }
 
 @media (max-width: 640px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }

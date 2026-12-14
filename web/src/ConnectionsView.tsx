@@ -1,8 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 import { connections, type CloudConnection, type ConnectionKeys } from './api'
 import { BillSyncSection } from './BillSyncStatus'
+import { actorName } from './activityLabels'
+import { dateTime } from './fmt'
 
-const when = (iso: string) => new Date(iso).toLocaleString()
+const when = dateTime
 const message = (e: unknown) => String((e as Error)?.message ?? e)
 
 /**
@@ -101,7 +103,7 @@ function ConnectionCard({
         <dd>{c.secret_id}</dd>
         <dt>Added</dt>
         <dd>
-          {when(c.created_at)} by {c.created_by.replace(/^user:/, '')}
+          {when(c.created_at)} by {actorName(c.created_by)}
         </dd>
         <dt>Keys rotated</dt>
         <dd>{c.rotated_at ? when(c.rotated_at) : 'never'}</dd>

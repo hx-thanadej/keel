@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, finops, fmtMoney, type Project, type Savings } from './api'
+import { date } from './fmt'
 
 /** Savings recommended → accepted → applied → realised, for the Tenant or one Project (#75). */
 export function SavingsView({ tenantId }: { tenantId: string }) {
@@ -74,7 +75,7 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
         <article key={i.id} className="card finding">
           <strong>{i.resource_id}</strong>
           <span className="meta">
-            Applied {i.applied_at.slice(0, 10)} · recommended {fmtMoney(i.recommended, c)}/month ·{' '}
+            Applied {date(i.applied_at)} · recommended {fmtMoney(i.recommended, c)}/month ·{' '}
             {i.realised === null ? 'waiting for 7 days of data' : `realised ${fmtMoney(i.realised, c)}/month (${i.method})`}
           </span>
           {i.regression && (

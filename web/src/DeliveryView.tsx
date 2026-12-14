@@ -1,25 +1,35 @@
 import { useEffect, useState } from 'react'
+import { actorName } from './activityLabels'
+import { flowKind, plainText, policyName, stateLabel, subjectName } from './labels'
 import { api, delivery, ApiError, type Decision, type Environment, type Flow, type Project, type Promotion, type Release, type ServiceEntry, type Template } from './api'
 
-const stateLabel: Record<string, { cls: string; icon: string }> = {
-  succeeded: { cls: 'good', icon: '✓' },
-  deployed: { cls: 'good', icon: '✓' },
-  running: { cls: 'warning', icon: '…' },
-  pr_open: { cls: 'warning', icon: '…' },
-  merged: { cls: 'warning', icon: '…' },
-  pending_approval: { cls: 'warning', icon: '!' },
-  failed: { cls: 'critical', icon: '✕' },
-  denied: { cls: 'critical', icon: '✕' },
-  closed: { cls: 'serious', icon: '–' },
-  cancelled: { cls: 'serious', icon: '–' },
-  cancelling: { cls: 'serious', icon: '…' },
-}
-
 function State({ s }: { s: string }) {
-  const l = stateLabel[s] ?? { cls: 'warning', icon: '?' }
+  const l = stateLabel(s)
   return (
     <span className={`status ${l.cls}`}>
-      <span aria-hidden>{l.icon}</span> {s.replace('_', ' ')}
+      <span aria-hidden>{l.icon}</span> {l.text}
+    </span>
+  )
+}
+
+/** A policy by its name, with its id on hover. */
+const Policy = ({ id }: { id: string }) => <span title={id}>{policyName(id)}</span>
+
+/** The image's name, with the long digest behind a button so it can still be copied. */
+function ImageRef({ name, digest }: { name: string; digest: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = () => {
+    void navigator.clipboard.writeText(digest).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    })
+  }
+  return (
+    <span className="image">
+      <span title={digest}>{name}</span>{' '}
+      <button type="button" className="link" onClick={copy}>
+        {copied ? 'Copied' : 'Copy digest'}
+      </button>
     </span>
   )
 }
@@ -72,6 +82,7 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
   const svc = (id: string) => services.find((s) => s.id === id)
   const env = (id: string) => envs.find((e) => e.id === id)
   const release = (id: string) => releases.find((r) => r.id === id)
+  const names = new Map<string, string>(envs.map((e) => [e.id, e.name]))
 
   const approve = async (p: Promotion) => {
     try {
@@ -104,7 +115,7 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
                 <strong>
                   {svc(r?.service_id ?? '')?.name ?? 'Release'} {r?.version} → {env(p.environment_id)?.name ?? 'environment'}
                 </strong>
-                <span className="meta">Requested by {p.requested_by.replace(/^user:/, '')} · policy {p.decision.policy}: allowed</span>
+                <span className="meta">Requested by {actorName(p.requested_by)} · passed the <Policy id={p.decision.policy} /> check</span>
                 <button className="primary" onClick={() => approve(p)}>
                   Approve promotion
                 </button>
@@ -131,7 +142,7 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
                 <strong>
                   {svc(r?.service_id ?? '')?.slug ?? 'release'} {r?.version} → {env(p.environment_id)?.name ?? 'environment'}
                 </strong>
-                {p.decision.reasons.length > 0 && <span className="meta">Denied: {p.decision.reasons.join('; ')}</span>}
+                {p.decision.reasons.length > 0 && <span className="meta">Denied: {plainText(p.decision.reasons.join('; '))}</span>}
                 {p.error && <span className="meta">{p.error}</span>}
                 {p.pr_url && (
                   <a href={p.pr_url} target="_blank" rel="noopener noreferrer">
@@ -150,7 +161,7 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
         <article key={f.id} className="card finding">
           <State s={f.state} />
           <strong>
-            {f.kind.replaceAll('_', ' ')} · {f.subject}
+            {flowKind(f.kind)} · {subjectName(f.subject, names)}
           </strong>
           {f.steps && (
             <span className="meta">
@@ -207,7 +218,11 @@ function ReleaseCard({ tenantId, release, service, envs, onDone, onError }: {
       <strong>
         {service?.name ?? 'Service'} {release.version}
       </strong>
-      <span className="meta">{release.images.map((i) => `${i.name}@${i.digest.slice(0, 19)}…`).join(', ')}</span>
+      <span className="meta">
+        {release.images.map((i) => (
+          <ImageRef key={i.digest} name={i.name} digest={i.digest} />
+        ))}
+      </span>
       <div className="toolbar">
         <label>
           Promote to{' '}
@@ -226,9 +241,9 @@ function ReleaseCard({ tenantId, release, service, envs, onDone, onError }: {
           </button>
         )}
       </div>
-      {decision && !decision.allow && <span className="status critical">✕ Blocked by {decision.policy}: {decision.reasons.join('; ')}</span>}
+      {decision && !decision.allow && <span className="status critical">✕ Blocked: {plainText(decision.reasons.join('; '))} (<Policy id={decision.policy} />)</span>}
       {decision?.allow && decision.needs_approval && <span className="status warning">! Allowed; a Tenant Approver must approve before the pull request opens</span>}
-      {decision?.allow && !decision.needs_approval && <span className="status good">✓ Allowed by {decision.policy}; promoting opens a pull request</span>}
+      {decision?.allow && !decision.needs_approval && <span className="status good">✓ Allowed (<Policy id={decision.policy} />); promoting opens a pull request</span>}
     </article>
   )
 }
@@ -279,9 +294,9 @@ function NewService({ tenantId, projects, templates, onDone, onError }: { tenant
         <label>
           Tier{' '}
           <select value={tier} onChange={(e) => setTier(e.target.value)}>
-            <option value="nonprod">nonprod</option>
-            <option value="prod">prod</option>
-            <option value="sandbox">sandbox</option>
+            <option value="nonprod">Non-production</option>
+            <option value="prod">Production</option>
+            <option value="sandbox">Sandbox</option>
           </select>
         </label>
         <button className="primary" type="submit">
