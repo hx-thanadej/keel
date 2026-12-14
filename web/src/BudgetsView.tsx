@@ -196,7 +196,7 @@ function NewBudget({ tenantId, projects, envs, onCreated }: { tenantId: string; 
   if (projects.length === 0) return null
   if (!open)
     return (
-      <button className="secondary" onClick={() => setOpen(true)}>
+      <button id="new-budget" className="secondary" onClick={() => setOpen(true)}>
         New budget
       </button>
     )

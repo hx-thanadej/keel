@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, visibleTenantIds, type Principal, type Tenant } from './api'
 import { TenantView } from './TenantView'
 import { ActivityFeed } from './ActivityFeed'
@@ -13,30 +13,15 @@ import { InsightsView } from './InsightsView'
 import { ComplianceView } from './ComplianceView'
 import { ConnectionsView } from './ConnectionsView'
 
-type Tab = 'budgets' | 'costs' | 'findings' | 'savings' | 'delivery' | 'security' | 'compliance' | 'access' | 'insights' | 'catalog' | 'activity' | 'connections'
-const tabs: [Tab, string][] = [
-  ['budgets', 'Budgets'],
-  ['costs', 'Costs'],
-  ['findings', 'Findings'],
-  ['savings', 'Savings'],
-  ['delivery', 'Delivery'],
-  ['security', 'Security'],
-  ['compliance', 'Compliance'],
-  ['access', 'Access'],
-  ['insights', 'Insights'],
-  ['catalog', 'Projects'],
-  ['activity', 'Activity'],
-]
+import { GettingStarted } from './GettingStarted'
+import { groups, parseRoute, routeHref, tabLabel, useHash, type Tab } from './nav'
 
 export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => void }) {
   const [tenants, setTenants] = useState<Tenant[]>([])
-  const [selected, setSelected] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>('budgets')
-  const [focusFinding, setFocusFinding] = useState<string>()
-  const openFinding = (id: string) => {
-    setFocusFinding(id)
-    setTab('findings')
-  }
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const route = parseRoute(useHash())
 
   useEffect(() => {
     // A binding the policy rejects (e.g. outside a Tenant Member's own Tenant) simply fails to load.
@@ -44,7 +29,6 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
       const ok = rs.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
       ok.sort((a, b) => Number(b.is_home) - Number(a.is_home) || a.name.localeCompare(b.name))
       setTenants(ok)
-      setSelected((s) => s ?? ok[0]?.id ?? null)
     })
   }, [me])
 
@@ -52,14 +36,28 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
     await api.logout()
     onSignedOut()
   }
-  const current = tenants.find((t) => t.id === selected)
+  // The address names the tenant by slug; a tenant it names that this person cannot see falls back to the first one.
+  const current = tenants.find((t) => t.slug === route.tenant || t.id === route.tenant) ?? tenants[0]
   // Cloud connections are platform data in the home Tenant, managed by its platform admins (ADR-0022).
   const isAdmin = (tenantId: string) => me.bindings.some((b) => b.tenant_id === tenantId && b.role === 'platform_admin')
-  const shown: [Tab, string][] = current?.is_home && isAdmin(current.id) ? [...tabs, ['connections', 'Connections']] : tabs
-  const active = shown.some(([id]) => id === tab) ? tab : 'budgets'
+  const showConnections = !!current?.is_home && isAdmin(current.id)
+  const visible = (t: Tab) => t !== 'connections' || showConnections
+  const active: Tab = route.tab && visible(route.tab) ? route.tab : 'budgets'
+  const focusFinding = active === 'findings' ? route.finding : undefined
+  const href = (tab: Tab, finding?: string) => routeHref({ tenant: current?.slug ?? '', tab, finding })
+  const openFinding = (id: string) => {
+    window.location.hash = href('findings', id)
+  }
+  const closeMenu = (refocus: boolean) => {
+    setMenuOpen(false)
+    if (refocus) menuButton.current?.focus()
+  }
 
   return (
-    <div className="shell">
+    <div className="shell" onKeyDown={(e) => e.key === 'Escape' && menuOpen && closeMenu(true)}>
+      <button type="button" className="skip" onClick={() => mainRef.current?.focus()}>
+        Skip to page content
+      </button>
       <header>
         <strong>Keel</strong>
         <span className="who" title={me.subject}>
@@ -70,45 +68,59 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
           Sign out
         </button>
       </header>
-      <nav aria-label="Tenants">
-        {tenants.length === 0 && <p className="muted">No organisations available.</p>}
-        <ul>
-          {tenants.map((t) => (
-            <li key={t.id}>
-              <button
-                aria-current={t.id === selected}
-                onClick={() => {
-                  setFocusFinding(undefined)
-                  setSelected(t.id)
-                }}
-              >
-                {t.name}
-                {t.is_home && <span className="badge">home</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <main>
+      <button ref={menuButton} type="button" className="menu-button" aria-expanded={menuOpen} aria-controls="site-nav" onClick={() => setMenuOpen((o) => !o)}>
+        <span aria-hidden="true">☰ </span>Menu <span className="menu-here">· {tabLabel(active)}</span>
+      </button>
+      <div id="site-nav" className={`sidebar${menuOpen ? ' open' : ''}`}>
+        <nav aria-label="Tenants">
+          <p className="nav-group-name" aria-hidden="true">
+            Organisation
+          </p>
+          {tenants.length === 0 && <p className="muted">No organisations available.</p>}
+          <ul>
+            {tenants.map((t) => (
+              <li key={t.id}>
+                <a href={routeHref({ tenant: t.slug, tab: active })} aria-current={t.id === current?.id ? 'true' : undefined} onClick={() => closeMenu(false)}>
+                  {t.name}
+                  {t.is_home && <span className="badge">home</span>}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        {current && (
+          <nav aria-label="Pages">
+            {groups.map((g) => (
+              <div key={g.name} role="group" aria-label={g.name} className="nav-group">
+                <p className="nav-group-name" aria-hidden="true">
+                  {g.name}
+                </p>
+                <ul>
+                  {g.pages
+                    .filter(([id]) => visible(id))
+                    .map(([id, name]) => (
+                      <li key={id}>
+                        <a href={href(id)} aria-current={active === id ? 'page' : undefined} onClick={() => closeMenu(false)}>
+                          {name}
+                        </a>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ))}
+          </nav>
+        )}
+      </div>
+      <main id="main" ref={mainRef} tabIndex={-1}>
         {current && (
           <>
             <h1>{current.name}</h1>
-            <div role="tablist">
-              {shown.map(([id, name]) => (
-                <button
-                  key={id}
-                  role="tab"
-                  aria-selected={active === id}
-                  onClick={() => {
-                    setFocusFinding(undefined)
-                    setTab(id)
-                  }}
-                >
-                  {name}
-                </button>
-              ))}
-            </div>
-            {active === 'budgets' && <BudgetsView key={current.id} tenantId={current.id} />}
+            {active === 'budgets' && (
+              <>
+                <GettingStarted key={`setup-${current.id}`} tenantId={current.id} tenantSlug={current.slug} canManageConnections={showConnections} />
+                <BudgetsView key={`budgets-${current.id}`} tenantId={current.id} />
+              </>
+            )}
             {active === 'costs' && <CostsView key={current.id} tenantId={current.id} />}
             {active === 'findings' && <FindingsView key={current.id} tenantId={current.id} focus={focusFinding} />}
             {active === 'savings' && <SavingsView key={current.id} tenantId={current.id} />}
@@ -117,7 +129,7 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
             {active === 'compliance' && <ComplianceView key={current.id} tenantId={current.id} onOpenFinding={openFinding} canConfigure={me.bindings.some((b) => b.tenant_id === current.id && b.role === 'platform_admin')} />}
             {active === 'access' && <AccessView key={current.id} tenantId={current.id} />}
             {active === 'insights' && <InsightsView key={current.id} tenantId={current.id} canSubmit={me.bindings.some((b) => b.tenant_id === current.id && (b.role === 'platform_admin' || b.role === 'tenant_approver'))} canGenerate={me.bindings.some((b) => b.tenant_id === current.id && (b.role === 'platform_admin' || b.role === 'finops_lead'))} />}
-            {active === 'catalog' && (
+            {active === 'projects' && (
               <TenantView
                 key={current.id}
                 tenant={current}

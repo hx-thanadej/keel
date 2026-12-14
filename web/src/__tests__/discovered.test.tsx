@@ -64,7 +64,7 @@ const outcome = (a: { provider: string; external_id: string }, extra: object = {
 
 async function openProjects() {
   render(<App />)
-  await userEvent.click(await screen.findByRole('tab', { name: 'Projects' }))
+  await userEvent.click(await screen.findByRole('link', { name: 'Projects' }))
   return screen.findByRole('region', { name: 'Accounts found in your cloud organisations' })
 }
 
@@ -206,7 +206,7 @@ describe('discovered accounts', () => {
       [`GET /v1/tenants/${home}/discovered-accounts`]: { items: [dev] },
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Projects' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Projects' }))
     await screen.findByText('No projects yet.')
     expect(screen.queryByRole('region', { name: 'Accounts found in your cloud organisations' })).toBeNull()
   })

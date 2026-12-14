@@ -72,9 +72,9 @@ describe('portal', () => {
   it('operator sees home and client tenants; client tree shows envs and accounts', async () => {
     mockFetch({ '/auth/me': operator, ...tenantRoutes })
     render(<App />)
-    expect(await screen.findByRole('button', { name: /HarmonyX/ })).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'TAT' }))
-    await userEvent.click(await screen.findByRole('tab', { name: 'Projects' }))
+    expect(await screen.findByRole('link', { name: /HarmonyX/ })).toBeTruthy()
+    await userEvent.click(screen.getByRole('link', { name: 'TAT' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Projects' }))
     expect(await screen.findByText('TAT CRM')).toBeTruthy()
     expect(screen.getByText(/tat-crm-prod/)).toBeTruthy()
     expect(screen.getByText('no cloud account')).toBeTruthy() // dev has none
@@ -84,9 +84,9 @@ describe('portal', () => {
   it('tenant member sees only their own tenant', async () => {
     const calls = mockFetch({ '/auth/me': member, ...tenantRoutes })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Projects' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Projects' }))
     expect(await screen.findByText('TAT CRM')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /HarmonyX/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /HarmonyX/ })).toBeNull()
     expect(calls.some((c) => c.startsWith(`/v1/tenants/${home}`))).toBe(false)
   })
 
@@ -107,7 +107,7 @@ describe('portal', () => {
       [`/v1/tenants/${tat}/activities`]: (u: URL) => ({ items: u.searchParams.get('before') ? page(3, 50) : page(50, 100) }),
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Activity' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Activity' }))
     expect((await screen.findAllByText('keel.project.created')).length).toBe(50)
     expect(screen.getByText('keel-authz@1: deny')).toBeTruthy() // failed entry shows the policy detail
     await userEvent.click(screen.getByRole('button', { name: 'Load older' }))
@@ -166,7 +166,7 @@ describe('finops screens', () => {
   it('costs tab offers a CSV of the tenant\'s own daily costs', async () => {
     mockFetch({ ...routes([]), [`/v1/tenants/${tat}/costs/daily`]: { items: [{ day: '2026-09-01T00:00:00Z', project_slug: 'tat-crm', environment_name: 'prod', provider: 'tencent', currency: 'USD', billed: '35.20', effective: '6.20' }] } })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Costs' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Costs' }))
     const link = (await screen.findByRole('link', { name: 'Download CSV' })) as HTMLAnchorElement
     expect(link.getAttribute('href')).toMatch(new RegExp(`^/v1/tenants/${tat}/costs/daily\\?from=\\d{4}-\\d{2}-01&to=.*&format=csv$`))
     expect(await screen.findByText('tat-crm · prod · tencent')).toBeTruthy()
@@ -180,7 +180,7 @@ describe('finops screens', () => {
       [`/v1/tenants/${tat}/recommendations`]: { items: [{ id: 'r2', finding_id: 'f2', pr_url: null, state: 'open', provider: 'k8s', account_id: '', environment_id: 'e1',
         resource_id: 'prod-tke/tat-crm-prod/api/app', resource_type: 'k8s_workload', action: 'resize_requests', current: {}, recommended: {} }] } })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Findings' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Findings' }))
     expect(await screen.findByText(/cpu: 2000m → 410m · memory: 4096Mi → 1531Mi · based on 21 days, 2 replica/)).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Open pull request' })).toBeTruthy()
   })
@@ -191,7 +191,7 @@ describe('finops screens', () => {
       items: [{ id: 'r1', resource_id: 'ins-big', action: 'resize', project_id: 'p1', recommended: '3150.00', realised: '3150.00', method: 'measured', regression: null, applied_at: '2026-09-15T00:00:00Z' },
         { id: 'r2', resource_id: 'tke/ns/api/app', action: 'resize_requests', project_id: 'p1', recommended: '21516.00', realised: null, method: null, regression: 'cpu_cores p95 at 98% of request on 2026-09-20', applied_at: '2026-09-10T00:00:00Z' }] }) })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Savings' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Savings' }))
     expect(await screen.findByText('24,666.00 THB')).toBeTruthy()
     expect(screen.getByText(/measured/)).toBeTruthy()
     expect(screen.getByText(/waiting for 7 days of data/)).toBeTruthy()
@@ -207,7 +207,7 @@ describe('finops screens', () => {
       detail: { current: { schedule: 'always on' }, recommended: { schedule: 'Mon–Fri 08:00–18:00 Asia/Bangkok, off at weekends', start: '08:00', stop: '18:00' }, evidence: { lookback_days: 14 } },
       first_seen_at: '2026-09-30T03:00:00Z', resolution: null }] } })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Findings' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Findings' }))
     const line = await screen.findByText(/schedule: always on → Mon–Fri 08:00–18:00 Asia\/Bangkok, off at weekends/)
     expect(line.textContent).not.toMatch(/start:/)
   })
@@ -227,7 +227,7 @@ describe('finops screens', () => {
       [`/v1/tenants/${tat}/promotions/pr1/approve`]: { id: 'pr1', state: 'pr_open' },
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Delivery' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Delivery' }))
     expect(await screen.findByText('CRM API 1.5.0')).toBeTruthy()
     await userEvent.selectOptions(screen.getByLabelText('Promote to'), 'e1')
     expect(await screen.findByText(/Blocked by keel-promotion@1: release is not deployed to dev yet/)).toBeTruthy()
@@ -253,7 +253,7 @@ describe('finops screens', () => {
     })
     vi.stubGlobal('prompt', () => 'internal only')
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Security' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Security' }))
     expect(await screen.findByText(/VSA failed: trigger/)).toBeTruthy()
     expect(screen.getByText(/triggered by pull_request_target/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Approve exception' }))
@@ -274,7 +274,7 @@ describe('finops screens', () => {
       [`/v1/tenants/${tat}/findings`]: { items: [{ id: 'f9', kind: 'standing_access', severity: 'critical', status: 'open', title: 'Standing production access in 100002: CAM user alice (standing credentials)', detail: {}, first_seen_at: '2026-10-07T00:00:00Z', resolution: null }] },
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Access' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Access' }))
     expect(await screen.findByText(/CAM user alice/)).toBeTruthy()
     expect(screen.getByText(/needs team_lead \+ security_lead · approved by lead@harmonyx.co \(team_lead\)/)).toBeTruthy()
     expect(screen.getByText(/ops@harmonyx.co: operator in prod/)).toBeTruthy()
@@ -304,7 +304,7 @@ describe('finops screens', () => {
       [`/v1/tenants/${tat}/maturity/2026-Q4`]: { quarter: '2026-Q4' },
     }, bodies)
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Insights' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Insights' }))
     expect(await screen.findByText('Deployments this month')).toBeTruthy()
     expect(screen.getByRole('img', { name: 'Production deployments per month' })).toBeTruthy()
     expect(calls.filter((c) => c.startsWith(`/v1/tenants/${tat}/dora?`)).length).toBe(6)
@@ -330,7 +330,7 @@ describe('finops screens', () => {
   it('insights shows a load error instead of the empty state', async () => {
     mockFetch({ ...routes([]), [`/v1/tenants/${tat}/scorecards`]: new Response('{"error":"forbidden"}', { status: 403 }), [`/v1/tenants/${tat}/reports`]: [] })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Insights' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Insights' }))
     expect(await screen.findAllByText('You are not allowed to see this here.')).not.toHaveLength(0)
     expect(screen.queryByText('No Services yet.')).toBeNull()
   })
@@ -344,7 +344,7 @@ describe('finops screens', () => {
       [`/v1/tenants/${tat}/reports/2026-09`]: new Response('{"error":"report store down"}', { status: 500 }),
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Insights' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Insights' }))
     await userEvent.click(await screen.findByRole('link', { name: 'Download report 2026-09' }))
     const row = (await screen.findByText('report store down')).closest('article') as HTMLElement
     expect(within(row).getByRole('link', { name: 'Download report 2026-09' })).toBeTruthy()
@@ -364,7 +364,7 @@ describe('finops screens', () => {
         [`/v1/tenants/${tat}/reports/2026-09`]: new Response('<html></html>', { status: 200 }),
       })
       render(<App />)
-      await userEvent.click(await screen.findByRole('tab', { name: 'Insights' }))
+      await userEvent.click(await screen.findByRole('link', { name: 'Insights' }))
       await userEvent.click(await screen.findByRole('link', { name: 'Download report 2026-09' }))
       await waitFor(() => expect(click).toHaveBeenCalled())
       expect(revoke).not.toHaveBeenCalled()
@@ -389,7 +389,7 @@ describe('finops screens', () => {
       },
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Insights' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Insights' }))
     expect(await screen.findByText('provisional')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Regenerate 2026-09' }))
     await waitFor(() => expect(screen.queryByText('provisional')).toBeNull())
@@ -405,7 +405,7 @@ describe('finops screens', () => {
       [`/v1/tenants/${tat}/reports/2026-09/regenerate`]: new Response('{"error":"cost data unavailable"}', { status: 500 }),
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Insights' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Insights' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Regenerate 2026-09' }))
     const row = (await screen.findByText('cost data unavailable')).closest('article') as HTMLElement
     expect(within(row).getByRole('button', { name: 'Regenerate 2026-09' })).toBeTruthy()
@@ -418,7 +418,7 @@ describe('finops screens', () => {
       [`/v1/tenants/${tat}/reports`]: [{ period: '2026-09', generated_at: '2026-10-01T01:00:00Z', final: false }],
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Insights' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Insights' }))
     expect(await screen.findByText('provisional')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Regenerate/ })).toBeNull()
   })
@@ -434,7 +434,7 @@ describe('finops screens', () => {
       },
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Insights' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Insights' }))
     expect(await screen.findByText('Operational')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Save .* assessment/ })).toBeNull()
   })
@@ -466,7 +466,7 @@ describe('finops screens', () => {
     last_retention_run: { ran_at: '2026-10-10T02:00:00Z', mode: 'dry_run', detail: 'would delete (deletion is off for this Tenant): findings 4, sessions 12' },
   })
   const compliancePage = async () => {
-    await userEvent.click(await screen.findByRole('tab', { name: 'Compliance' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Compliance' }))
     await screen.findByRole('status')
   }
 
@@ -517,7 +517,7 @@ describe('finops screens', () => {
     expect(within(screening).getByText('People: HR process outside Keel')).toBeTruthy()
 
     await userEvent.click(within(vulns).getByRole('link', { name: 'High: SQL injection in crm-api' }))
-    expect(screen.getByRole('tab', { name: 'Findings' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('link', { name: 'Findings' }).getAttribute('aria-current')).toBe('page')
     const card = (await screen.findByText('SQL injection in crm-api')).closest('article') as HTMLElement
     await waitFor(() => expect(document.activeElement).toBe(card))
     expect(card.id).toBe('finding-v2')
@@ -573,8 +573,8 @@ describe('finops screens', () => {
     const linked = (await screen.findByText('SQL injection in crm-api')).closest('article') as HTMLElement
     await waitFor(() => expect(document.activeElement).toBe(linked))
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Compliance' }))
-    await userEvent.click(screen.getByRole('tab', { name: 'Findings' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Compliance' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Findings' }))
     const card = (await screen.findByText('SQL injection in crm-api')).closest('article') as HTMLElement
     await new Promise((r) => setTimeout(r, 50))
     expect(document.activeElement).not.toBe(card)
@@ -642,7 +642,7 @@ describe('finops screens', () => {
       bodies,
     )
     render(<App />)
-    await userEvent.click(await screen.findByRole('button', { name: 'TAT' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'TAT' }))
     await compliancePage()
     await userEvent.selectOptions(screen.getByLabelText('Framework'), 'PDPA')
     await userEvent.click(await screen.findByRole('button', { name: 'Lift legal hold' }))
@@ -659,7 +659,7 @@ describe('finops screens', () => {
   it('compliance shows the not-allowed message per section on a 403', async () => {
     mockFetch({ ...routes([]), [`/v1/tenants/${tat}/controls`]: new Response('{"error":"forbidden"}', { status: 403 }) })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Compliance' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Compliance' }))
     expect((await screen.findByRole('alert')).textContent).toBe('You are not allowed to see this here.')
     expect(screen.queryByText('No gaps in this framework.')).toBeNull()
     await userEvent.selectOptions(screen.getByLabelText('Framework'), 'PDPA')
@@ -672,7 +672,7 @@ describe('finops screens', () => {
   it('findings tab lists anomalies with severity label and contributors', async () => {
     mockFetch({ ...routes([]), [`/v1/tenants/${tat}/findings`]: { items: [{ id: 'f1', kind: 'cost_anomaly', severity: 'critical', status: 'open', title: 'NAT Gateway spend 310.00 USD on 10 Sep', detail: { top_resources: [{ resource_id: 'nat-2', delta: '300.00' }] }, first_seen_at: '2026-09-11T03:00:00Z', resolution: null, due_at: '2026-09-18T03:00:00Z', overdue_at: '2026-09-19T00:00:00Z' }] } })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Findings' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Findings' }))
     expect(await screen.findByText(/Critical · cost anomaly/)).toBeTruthy()
     expect(screen.getByText(/Overdue since 18 Sept 2026|Overdue since 18 Sep 2026/)).toBeTruthy()
     expect(screen.getByText(/nat-2 \(\+300.00\)/)).toBeTruthy()
@@ -699,8 +699,8 @@ describe('client-owned accounts (ADR-0018)', () => {
   const description = (el: HTMLElement) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? ''
   const envRow = async (name: string) => (await screen.findByText(name, { selector: '.env' })).closest('li') as HTMLElement
   const openProjects = async () => {
-    await userEvent.click(await screen.findByRole('button', { name: 'TAT' }))
-    await userEvent.click(await screen.findByRole('tab', { name: 'Projects' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'TAT' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Projects' }))
   }
 
   it('badges Cloud Accounts, Environments and the Project in words, and says mixed when both', async () => {
@@ -776,7 +776,7 @@ describe('client-owned accounts (ADR-0018)', () => {
   it('shows a Tenant Member the same status, with no controls', async () => {
     mockFetch({ '/auth/me': member, ...routes })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Projects' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Projects' }))
     await waitFor(() => expect(screen.getAllByLabelText('Read-only role health')[0].textContent).toMatch(/Last bill ingested10 Oct 2026/))
     expect(screen.getAllByLabelText('Read-only role health')).toHaveLength(2)
     expect(screen.getByRole('heading', { name: /TAT CRM/ }).textContent).toMatch(/Mixed ownership/)
@@ -814,8 +814,8 @@ describe('client-owned accounts (ADR-0018)', () => {
       [`/v1/tenants/${tat}/findings`]: { items: [] },
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('button', { name: 'TAT' }))
-    await userEvent.click(await screen.findByRole('tab', { name: 'Access' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'TAT' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Access' }))
     const request = (await screen.findByRole('button', { name: 'Request access' })) as HTMLButtonElement
     await waitFor(() => expect(request.disabled).toBe(true))
     expect(description(request)).toMatch(/^Client-owned: .* never changes it/)
@@ -829,7 +829,7 @@ describe('client-owned accounts (ADR-0018)', () => {
         resource_id: 'ins-dev', resource_type: 'vm', action: 'resize', current: { instance_type: 'S5.2XLARGE16' }, recommended: { instance_type: 'S5.LARGE8' } }] },
     })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Findings' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Findings' }))
     const steps = await screen.findByText(/^Manual steps:/)
     expect(steps.textContent).toMatch(/resize on vm ins-dev in account 200048351623: change instance_type from S5.2XLARGE16 to S5.LARGE8\. Client-owned: .* never changes it/)
     expect(screen.queryByRole('button', { name: /Open pull request|Apply/ })).toBeNull()
