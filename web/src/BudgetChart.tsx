@@ -34,8 +34,8 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max)
   const label = (p: Point) =>
     unit === 'day'
-      ? new Date(p.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })
-      : new Date(p.start).toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' })
+      ? new Date(p.start).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+      : new Date(p.start).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })
   const every = unit === 'day' ? 5 : 1
   const budgetPath = series.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i) - band / 2},${y(Number(p.budget))}H${x(i) + band / 2}`).join('')
 

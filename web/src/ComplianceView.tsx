@@ -14,13 +14,15 @@ import {
   type PdpaOverview,
   type RetentionMode,
 } from './api'
+import { dateTime } from './fmt'
+import { count, enforcementPoint, policyName, severity } from './labels'
 
 /** A section's data: loading, failed with a message, or loaded. Only a loaded section may show an empty state. */
 type Loaded<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T }
 
 const loadMessage = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to see this here.' : (e as Error).message)
 const actionMessage = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to do that here.' : (e as Error).message)
-const day = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC'
+const day = (iso: string) => dateTime(iso, { utc: true })
 
 function load<T>(p: Promise<T>, set: (l: Loaded<T>) => void, stale: () => boolean) {
   set({ state: 'loading' })
@@ -92,7 +94,7 @@ function OpenFindings({ open, onOpen }: { open: ControlView['open_findings']; on
                 onOpen(f.id)
               }}
             >
-              {f.severity[0].toUpperCase() + f.severity.slice(1)}: {f.title}
+              {severity(f.severity).text}: {f.title}
             </a>
           </li>
         ))}
@@ -127,7 +129,7 @@ function Controls({ report, framework, onOpenFinding }: { report: ControlReport;
               <tr>
                 <th scope="col">Control</th>
                 <th scope="col">Status</th>
-                <th scope="col">Keel policies (services covered)</th>
+                <th scope="col">Keel policies</th>
                 <th scope="col">Open findings</th>
                 <th scope="col">Gap reason</th>
               </tr>
@@ -143,7 +145,16 @@ function Controls({ report, framework, onOpenFinding }: { report: ControlReport;
                     <td>
                       <span className={`status ${st.cls}`}>{st.text}</span>
                     </td>
-                    <td>{c.coverage.length === 0 ? 'None' : c.coverage.map((p) => `${p.name} @${p.point} (${p.covered_services})`).join(', ')}</td>
+                    <td>
+                      {c.coverage.length === 0
+                        ? 'None'
+                        : c.coverage.map((p, i) => (
+                            <span key={p.name}>
+                              {i > 0 && ' · '}
+                              <span title={`${p.name}, enforced ${enforcementPoint(p.point)}`}>{policyName(p.name)}</span>, {count(p.covered_services, 'service')}
+                            </span>
+                          ))}
+                    </td>
                     <td>
                       <OpenFindings open={c.open_findings} onOpen={onOpenFinding} />
                     </td>

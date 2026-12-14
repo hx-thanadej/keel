@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { api, ApiError, type CloudAccount, type Environment, type Project, type ReadOnlyRole, type RoleHealth, type Tenant } from './api'
+import { dateTime } from './fmt'
+import { providerName, severity } from './labels'
 import { accountsIn, grantsBlocking, ownershipOf, readOnlyReason } from './ownership'
 import { GuardedButton, OwnershipBadge } from './OwnershipBadge'
 import { DiscoveredAccounts } from './DiscoveredAccounts'
@@ -8,7 +10,7 @@ type Row = { project: Project; envs: Environment[] }
 /** What the signed-in principal may change in this Tenant; a Tenant Member (viewer) gets none of it. */
 export type CatalogRights = { vend: boolean; wasteCleanup: boolean; ownership: boolean }
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null)
+const when = (iso: string | null) => (iso ? dateTime(iso) : null)
 
 /** discovery lists the organisations discovered accounts may be registered into; set only where discovery runs. */
 export function TenantView({ tenant, rights, discovery }: { tenant: Tenant; rights: CatalogRights; discovery?: Tenant[] }) {
@@ -157,15 +159,13 @@ function AccountItem({ tenantId, account: a, health, canSwitch, onChanged }: { t
   return (
     <li className="account">
       <span>
-        {a.provider} · {a.name} <span className="muted mono">{a.external_id}</span> <OwnershipBadge ownership={a.ownership} />
+        {providerName(a.provider)} · {a.name} <span className="muted mono">{a.external_id}</span> <OwnershipBadge ownership={a.ownership} />
       </span>
       {a.ownership === 'client' && <RoleHealthPanel role={a.read_only_role} health={health} />}
       {canSwitch && <OwnershipSwitch tenantId={tenantId} account={a} onChanged={onChanged} />}
     </li>
   )
 }
-
-const sevText = { critical: '✕ Critical', high: '! High', medium: '! Medium', low: 'i Low' } as const
 
 function RoleHealthPanel({ role, health }: { role: ReadOnlyRole; health?: RoleHealth }) {
   const findings = health?.findings ?? []
@@ -185,7 +185,10 @@ function RoleHealthPanel({ role, health }: { role: ReadOnlyRole; health?: RoleHe
           <ul>
             {findings.map((f) => (
               <li key={f.id}>
-                <span className={`status ${f.severity === 'critical' ? 'critical' : f.severity === 'low' ? 'good' : 'serious'}`}>{sevText[f.severity]}</span> {f.title}
+                <span className={`status ${severity(f.severity).cls}`}>
+                  <span aria-hidden>{severity(f.severity).icon}</span> {severity(f.severity).text}
+                </span>{' '}
+                {f.title}
               </li>
             ))}
           </ul>

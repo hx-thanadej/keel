@@ -3,6 +3,7 @@ import { NoCostData } from './BillSyncStatus'
 import { api, finops, fmtMoney, windowFor, ApiError, type Budget, type BudgetStatus, type Environment, type Period, type Project } from './api'
 import { BudgetChart } from './BudgetChart'
 import { Breakdown } from './Breakdown'
+import { costBasis, providerName } from './labels'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -37,7 +38,7 @@ export function BudgetsView({ tenantId }: { tenantId: string }) {
   const scope = (b: Budget) => {
     const p = projects.find((x) => x.id === b.project_id)
     const e = b.environment_id ? envs[b.project_id]?.find((x) => x.id === b.environment_id) : null
-    return [p?.name ?? 'Project', e ? e.name : 'all environments', b.provider].filter(Boolean).join(' · ')
+    return [p?.name ?? 'Project', e ? e.name : 'all environments', b.provider ? providerName(b.provider) : null].filter(Boolean).join(' · ')
   }
 
   if (error) return <p className="notice error">{error}</p>
@@ -118,7 +119,7 @@ function BudgetDetail({ tenantId, budget, scope }: { tenantId: string; budget: B
           ))}
         </div>
         <input type="date" aria-label="As of" value={date} min={`${budget.year}-01-01`} max={`${budget.year}-12-31`} onChange={(e) => e.target.value && setDate(e.target.value)} />
-        <span className="muted">{scope} · {budget.cost_basis} cost</span>
+        <span className="muted">{[scope, costBasis(budget.cost_basis)].filter(Boolean).join(' · ')}</span>
       </div>
       {error && <p className="notice error">{error}</p>}
       {st && vs && (
@@ -127,7 +128,7 @@ function BudgetDetail({ tenantId, budget, scope }: { tenantId: string; budget: B
             {st.providers.map((p) => (
               <span key={p.provider} className={`status ${p.final ? 'good' : 'warning'}`}>
                 <span className="dot" aria-hidden />
-                {p.provider}: {p.final ? 'data final' : 'data not final'}
+                {providerName(p.provider)}: {p.final ? 'data final' : 'data not final'}
               </span>
             ))}
             {st.missing_fx && (

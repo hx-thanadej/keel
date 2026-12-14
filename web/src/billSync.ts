@@ -2,6 +2,7 @@
 // and the words that explain it. The API returns codes; every sentence a
 // person reads is chosen here.
 import { ApiError } from './api'
+import { relativeTime } from './fmt'
 
 export type MonthState = 'loaded' | 'unchanged' | 'empty' | 'blocked' | 'failed'
 export type RunState = 'ok' | 'empty' | 'blocked' | 'failed'
@@ -49,22 +50,11 @@ export type Explained = { badge: string; tone: Tone; headline: string; next?: st
 
 const HOUR = 3_600_000
 
-export function relativeTime(iso: string, now = Date.now()): string {
-  const s = Math.round((new Date(iso).getTime() - now) / 1000)
-  const a = Math.abs(s)
-  if (a < 45) return 'just now'
-  const [n, unit] = a < 3600 ? [Math.max(1, Math.floor(a / 60)), 'minute'] : a < 86400 ? [Math.floor(a / 3600), 'hour'] : [Math.floor(a / 86400), 'day']
-  const words = `${n} ${unit}${n === 1 ? '' : 's'}`
-  return s < 0 ? `${words} ago` : `in ${words}`
-}
-
 export const monthName = (m: string) => {
   const [y, mo] = m.split('-').map(Number)
   return new Date(Date.UTC(y, mo - 1, 1)).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 }
 
-const providerName: Record<string, string> = { tencent: 'Tencent', aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', alibaba: 'Alibaba Cloud' }
-export const providerLabel = (p: string) => providerName[p] ?? p
 
 export function sourceLabel(s: SyncStatus): string {
   if (s.source === 'api') return 'Billing API'

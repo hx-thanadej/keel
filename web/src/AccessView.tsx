@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { accessApi, api, finops, ApiError, type AccessGrant, type AccessRole, type AccessTemplate, type CloudAccount, type Environment, type Finding, type Team } from './api'
+import { actorName } from './activityLabels'
+import { dateTime } from './fmt'
+import { roleName, stateLabel } from './labels'
 import { accountsIn, ownershipOf, readOnlyReason } from './ownership'
 import { GuardedButton } from './OwnershipBadge'
 
 const message = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to do that here.' : (e as Error).message)
-const time = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const time = dateTime
 
 /** Access: eligible roles, time-boxed Access Grants, approvals and standing access (#138). */
 export function AccessView({ tenantId }: { tenantId: string }) {
@@ -79,10 +82,10 @@ export function AccessView({ tenantId }: { tenantId: string }) {
       {pending.map((g) => (
         <article key={g.id} className="card finding">
           <strong>
-            {g.requester.replace(/^user:/, '')}: {label(role(g.role_id))} for {g.hours}h
+            {actorName(g.requester)}: {label(role(g.role_id))} for {g.hours}h
           </strong>
           <span className="meta">
-            {g.reason} · needs {g.decision.approvals.join(' + ')} · approved by {g.approvals.length ? g.approvals.map((a) => `${a.by.replace(/^user:/, '')} (${a.role})`).join(', ') : 'nobody yet'}
+            {g.reason} · needs {g.decision.approvals.map(roleName).join(' + ')} · approved by {g.approvals.length ? g.approvals.map((a) => `${actorName(a.by)} (${roleName(a.role)})`).join(', ') : 'nobody yet'}
           </span>
           <div className="toolbar">
             <button className="primary" onClick={() => act(() => accessApi.approve(tenantId, g.id))}>
@@ -107,7 +110,7 @@ export function AccessView({ tenantId }: { tenantId: string }) {
         <article key={g.id} className="card finding">
           <span className="status warning">! active</span>
           <strong>
-            {g.requester.replace(/^user:/, '')}: {label(role(g.role_id))}
+            {actorName(g.requester)}: {label(role(g.role_id))}
           </strong>
           <span className="meta">
             until {g.expires_at ? time(g.expires_at) : '—'} · {g.reason}
@@ -127,7 +130,7 @@ export function AccessView({ tenantId }: { tenantId: string }) {
       <h2>Eligible roles</h2>
       {roles.map((r) => (
         <article key={r.id} className="card finding">
-          <span className={`status ${r.state === 'active' ? 'good' : r.state === 'requested' ? 'warning' : 'serious'}`}>{r.state}</span>
+          <span className={`status ${r.state === 'active' ? 'good' : r.state === 'requested' ? 'warning' : 'serious'}`}>{stateLabel(r.state).text}</span>
           <strong>
             {team(r.team_id)} · {label(r)}
           </strong>

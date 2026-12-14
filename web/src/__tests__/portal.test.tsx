@@ -108,13 +108,13 @@ describe('portal', () => {
     })
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Activity' }))
-    expect((await screen.findAllByText('keel.project.created')).length).toBe(50)
-    expect(screen.getByText('keel-authz@1: deny')).toBeTruthy() // failed entry shows the policy detail
+    expect((await screen.findAllByText('admin@harmonyx.co created a project')).length).toBe(50)
+    expect(screen.getByText('Who may do what: deny')).toBeTruthy() // failed entry says which policy refused, in words
     await userEvent.click(screen.getByRole('button', { name: 'Load older' }))
-    await waitFor(() => expect(screen.getAllByText('keel.project.created').length).toBe(53))
+    await waitFor(() => expect(screen.getAllByText('admin@harmonyx.co created a project').length).toBe(53))
     expect(calls.some((c) => c.includes('before=51'))).toBe(true)
 
-    await userEvent.type(screen.getByLabelText('Actor'), 'user:x')
+    await userEvent.type(screen.getByLabelText('Who'), 'user:x')
     await waitFor(() => expect(calls.some((c) => c.includes('actor=user%3Ax'))).toBe(true))
   })
 })
@@ -147,7 +147,7 @@ describe('finops screens', () => {
     render(<App />)
     expect(await screen.findByText('30,000.00 THB')).toBeTruthy()
     expect(screen.getByText(/Slightly over|Over budget|Well over/)).toBeTruthy() // variance carries a label, not colour alone
-    expect(screen.getByText('tencent: data not final')).toBeTruthy()
+    expect(screen.getByText('Tencent: data not final')).toBeTruthy()
     expect(screen.getByText('39,000.00 THB')).toBeTruthy()
     expect(screen.getByText(/35,000.00 – 43,000.00/)).toBeTruthy()
     expect(screen.getByRole('img')).toBeTruthy() // the chart
@@ -169,7 +169,7 @@ describe('finops screens', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'Costs' }))
     const link = (await screen.findByRole('link', { name: 'Download CSV' })) as HTMLAnchorElement
     expect(link.getAttribute('href')).toMatch(new RegExp(`^/v1/tenants/${tat}/costs/daily\\?from=\\d{4}-\\d{2}-01&to=.*&format=csv$`))
-    expect(await screen.findByText('tat-crm · prod · tencent')).toBeTruthy()
+    expect(await screen.findByText('tat-crm · prod · Tencent')).toBeTruthy()
   })
 
   it('findings tab shows rightsizing current → recommended with evidence', async () => {
@@ -230,7 +230,7 @@ describe('finops screens', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'Delivery' }))
     expect(await screen.findByText('CRM API 1.5.0')).toBeTruthy()
     await userEvent.selectOptions(screen.getByLabelText('Promote to'), 'e1')
-    expect(await screen.findByText(/Blocked by keel-promotion@1: release is not deployed to dev yet/)).toBeTruthy()
+    expect(await screen.findByText(/Blocked: release is not deployed to dev yet/)).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Promote' }) as HTMLButtonElement).disabled).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Approve promotion' }))
     expect(calls).toContain(`/v1/tenants/${tat}/promotions/pr1/approve`)
@@ -276,7 +276,7 @@ describe('finops screens', () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Access' }))
     expect(await screen.findByText(/CAM user alice/)).toBeTruthy()
-    expect(screen.getByText(/needs team_lead \+ security_lead · approved by lead@harmonyx.co \(team_lead\)/)).toBeTruthy()
+    expect(screen.getByText(/needs Team lead \+ Security lead · approved by lead@harmonyx.co \(Team lead\)/)).toBeTruthy()
     expect(screen.getByText(/ops@harmonyx.co: operator in prod/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Approve access' }))
     expect(calls).toContain(`/v1/tenants/${tat}/access/grants/g1/approve`)
@@ -476,9 +476,9 @@ describe('finops screens', () => {
     await compliancePage()
     expect(screen.getByRole('status').textContent).toMatch(/ISO\/IEC 27001:2022 Annex A: 1 of 3 controls covered, 2 gaps\. 2 mapped to a Keel policy, across 3 services\./)
     const table = screen.getByRole('table')
-    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Control', 'Status', 'Keel policies (services covered)', 'Open findings', 'Gap reason'])
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Control', 'Status', 'Keel policies', 'Open findings', 'Gap reason'])
     expect(within(table).getByRole('rowheader', { name: '8.8 Management of technical vulnerabilities' })).toBeTruthy()
-    expect(within(table).getByText('keel-scans@1 @pipeline (3)')).toBeTruthy()
+    expect(within(table).getByText('Security scans')).toBeTruthy()
     expect(within(table).getAllByText('✕ Gap')).toHaveLength(2)
 
     await userEvent.click(screen.getByLabelText('Show gaps only'))
@@ -673,7 +673,7 @@ describe('finops screens', () => {
     mockFetch({ ...routes([]), [`/v1/tenants/${tat}/findings`]: { items: [{ id: 'f1', kind: 'cost_anomaly', severity: 'critical', status: 'open', title: 'NAT Gateway spend 310.00 USD on 10 Sep', detail: { top_resources: [{ resource_id: 'nat-2', delta: '300.00' }] }, first_seen_at: '2026-09-11T03:00:00Z', resolution: null, due_at: '2026-09-18T03:00:00Z', overdue_at: '2026-09-19T00:00:00Z' }] } })
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Findings' }))
-    expect(await screen.findByText(/Critical · cost anomaly/)).toBeTruthy()
+    expect(await screen.findByText(/Critical · Cost anomaly/)).toBeTruthy()
     expect(screen.getByText(/Overdue since 18 Sept 2026|Overdue since 18 Sep 2026/)).toBeTruthy()
     expect(screen.getByText(/nat-2 \(\+300.00\)/)).toBeTruthy()
   })
@@ -746,7 +746,7 @@ describe('client-owned accounts (ADR-0018)', () => {
     const [prodHealth, devHealth] = screen.getAllByLabelText('Read-only role health')
     expect(prodHealth.textContent).toMatch(/qcs::cam::uin\/200048351622:roleName\/keel-readonly/)
     expect(prodHealth.textContent).toMatch(/Last bill ingested10 Oct 2026/)
-    expect(within(prodHealth).getByText(/! High/).closest('li')?.textContent).toMatch(/Keel cannot assume tencent read-only role/)
+    expect(within(prodHealth).getByText(/High/).closest('li')?.textContent).toMatch(/Keel cannot assume tencent read-only role/)
     expect(devHealth.textContent).toMatch(/Last successful assumenever \(Keel assumes this role only to read a client payer’s bills\)/)
     expect(devHealth.textContent).toMatch(/Last bill ingestednever/)
     expect(devHealth.textContent).toMatch(/Open role and delivery Findingsnone/)

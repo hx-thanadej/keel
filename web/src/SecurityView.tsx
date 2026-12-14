@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { actorName } from './activityLabels'
+import { date } from './fmt'
+import { count, fingerprintName, humanize, stateLabel } from './labels'
 import { delivery, security, ApiError, type Attestation, type Exception, type Release, type ServiceEntry, type VexStatement } from './api'
 
 const justifications = [
@@ -91,10 +94,10 @@ export function SecurityView({ tenantId }: { tenantId: string }) {
       {exceptions.length === 0 && <p className="muted">No Exceptions.</p>}
       {exceptions.map((e) => (
         <article key={e.id} className="card finding">
-          <span className={`status ${e.state === 'approved' ? 'warning' : e.state === 'requested' ? 'serious' : 'good'}`}>{e.state}</span>
-          <strong>{e.fingerprint || `${e.finding_ids.length} Finding(s)`}</strong>
+          <span className={`status ${e.state === 'approved' ? 'warning' : e.state === 'requested' ? 'serious' : 'good'}`}>{stateLabel(e.state).text}</span>
+          <strong title={e.fingerprint || undefined}>{e.fingerprint ? fingerprintName(e.fingerprint) : count(e.finding_ids.length, 'finding')}</strong>
           <span className="meta">
-            {e.reason} · requested by {e.requested_by.replace(/^user:/, '')} · until {new Date(e.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+            {e.reason} · requested by {actorName(e.requested_by)} · until {date(e.expires_at)}
           </span>
           {e.state === 'requested' && (
             <div className="toolbar">
@@ -114,9 +117,9 @@ export function SecurityView({ tenantId }: { tenantId: string }) {
       {vex.map((v) => (
         <article key={v.id} className="card finding">
           <strong>
-            {v.vulnerability} · {svc(v.service_id)?.slug ?? 'service'}: {v.status.replaceAll('_', ' ')}
+            {v.vulnerability} · {svc(v.service_id)?.slug ?? 'service'}: {stateLabel(v.status).text.toLowerCase()}
           </strong>
-          <span className="meta">{v.justification?.replaceAll('_', ' ') ?? v.impact_statement ?? v.action_statement}</span>
+          <span className="meta">{v.justification ? humanize(v.justification) : (v.impact_statement ?? v.action_statement)}</span>
         </article>
       ))}
       {services.length > 0 && <VexForm tenantId={tenantId} services={services} onDone={again} onError={fail} />}
@@ -201,10 +204,11 @@ function VexForm({ tenantId, services, onDone, onError }: { tenantId: string; se
       <label>
         Status{' '}
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="not_affected">not affected</option>
-          <option value="affected">affected</option>
-          <option value="fixed">fixed</option>
-          <option value="under_investigation">under investigation</option>
+          {['not_affected', 'affected', 'fixed', 'under_investigation'].map((s) => (
+            <option key={s} value={s}>
+              {stateLabel(s).text}
+            </option>
+          ))}
         </select>
       </label>
       {status === 'not_affected' && (
@@ -214,7 +218,7 @@ function VexForm({ tenantId, services, onDone, onError }: { tenantId: string; se
             <option value="">Choose…</option>
             {justifications.map((j) => (
               <option key={j} value={j}>
-                {j.replaceAll('_', ' ')}
+                {humanize(j)}
               </option>
             ))}
           </select>

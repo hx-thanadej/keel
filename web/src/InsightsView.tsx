@@ -12,6 +12,8 @@ import {
   type ReportSummary,
   type ScorecardReport,
 } from './api'
+import { actorName } from './activityLabels'
+import { humanize } from './labels'
 
 const message = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to do that here.' : (e as Error).message)
 const loadMessage = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to see this here.' : (e as Error).message)
@@ -262,7 +264,7 @@ function Decisions({ tenantId }: { tenantId: string }) {
             {d.title}
           </strong>
           <span className="meta">
-            {d.status}
+            {humanize(d.status)}
             {d.date ? ` · ${d.date}` : ''}
             {d.superseded_by ? ` · superseded by ${d.superseded_by}` : ''}
           </span>
@@ -320,7 +322,7 @@ function Maturity({ view, canSubmit, onSubmit }: { view: MaturityView; canSubmit
   return (
     <>
       <p className="muted">
-        {view.quarter}: {done ? `assessed by ${done.submitted_by.replace(/^user:/, '')}` : 'not assessed yet'} · template adoption {pct(view.indicators.template_adoption)} · self-service
+        {view.quarter}: {done ? `assessed by ${actorName(done.submitted_by)}` : 'not assessed yet'} · template adoption {pct(view.indicators.template_adoption)} · self-service
         environments {pct(view.indicators.self_service_environments)}
       </p>
       {view.assessments.length > 0 && (

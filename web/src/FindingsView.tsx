@@ -1,13 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, finops, ApiError, type CloudAccount, type Finding, type Recommendation } from './api'
+import { date, dateTime } from './fmt'
+import { findingKind, severity } from './labels'
 import { manualSteps, opensPullRequest, ownershipOf, readOnlyReason, recommendationAccounts } from './ownership'
-
-const sev = {
-  critical: { cls: 'critical', icon: '✕', text: 'Critical' },
-  high: { cls: 'serious', icon: '!', text: 'High' },
-  medium: { cls: 'warning', icon: '!', text: 'Medium' },
-  low: { cls: 'good', icon: 'i', text: 'Low' },
-} as const
 
 export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: string }) {
   const [items, setItems] = useState<Finding[] | null>(null)
@@ -101,7 +96,7 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
         </p>
       )}
       {shown.map((f) => {
-        const s = sev[f.severity]
+        const s = severity(f.severity)
         const top = (f.detail.top_resources as { resource_id: string; delta: string }[] | undefined) ?? []
         const cur = f.detail.current as Record<string, string> | undefined
         const rec = f.detail.recommended as Record<string, string> | undefined
@@ -111,13 +106,13 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
         return (
           <article key={f.id} id={`finding-${f.id}`} className="card finding" tabIndex={-1} ref={f.id === focus ? focused : undefined}>
             <span className={`status ${s.cls}`}>
-              <span aria-hidden>{s.icon}</span> {s.text} · {f.kind.replace('_', ' ')}
+              <span aria-hidden>{s.icon}</span> {s.text} · {findingKind(f.kind)}
             </span>
             <strong>{f.title}</strong>
             {f.due_at && (
               <span className={f.overdue_at ? 'status critical' : 'meta'}>
                 {f.overdue_at ? '✕ Overdue since ' : 'Due '}
-                {new Date(f.due_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+                {date(f.due_at)}
               </span>
             )}
             {top.length > 0 && <span className="meta">Top contributors: {top.map((t) => `${t.resource_id} (+${t.delta})`).join(', ')}</span>}
@@ -131,7 +126,7 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
                 {ev?.replicas !== undefined && `, ${String(ev.replicas)} replica(s)`}
               </span>
             )}
-            <span className="meta">First seen {new Date(f.first_seen_at).toLocaleString()}</span>
+            <span className="meta">First seen {dateTime(f.first_seen_at)}</span>
             {r && !opensPullRequest(r) && (
               <span className="meta">
                 Manual steps: {manualSteps(r)} {readOnly ?? 'Keel opens pull requests only for Kubernetes request changes and off-hours schedules.'}

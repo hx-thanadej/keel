@@ -67,6 +67,13 @@ Database tests create a throwaway database per test, migrate it as
 exercised for real. CI sets `KEEL_REQUIRE_DB=1`, which turns a skip into a
 failure.
 
+The portal shows plain words, never internal names. Every Activity type, Finding
+kind and policy the Go code emits needs a label in `web/src/labels.ts` or
+`web/src/activityLabels.ts`. After you add one, run
+`UPDATE_EMITTED=1 go test ./internal/emitted/` to refresh
+`web/src/__tests__/emitted.json`, then add the label; the Go test fails while the
+file is stale and Vitest fails while a label is missing.
+
 ## Run
 
 ```bash

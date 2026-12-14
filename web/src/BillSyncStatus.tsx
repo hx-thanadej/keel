@@ -5,19 +5,19 @@ import {
   explainRun,
   hasCosts,
   monthName,
-  providerLabel,
-  relativeTime,
   sourceLabel,
   type DiscoveredAccount,
   type Explained,
   type SyncStatus,
 } from './billSync'
+import { dateTime, relativeTime } from './fmt'
+import { providerName } from './labels'
 
 const NOT_PULLED = "Keel hasn't pulled any bills for this organisation yet. Bills are pulled every hour once a payer account is connected."
 
 /** A relative time, with the exact time on hover and for assistive tech. */
 export function TimeAgo({ iso }: { iso: string }) {
-  const exact = new Date(iso).toLocaleString()
+  const exact = dateTime(iso)
   return (
     <time dateTime={iso} title={exact}>
       {relativeTime(iso)}
@@ -95,7 +95,7 @@ function PayerStatus({ s }: { s: SyncStatus }) {
     <article className="card sync-payer" aria-labelledby={titleId}>
       <div className="sync-head">
         <h3 id={titleId}>
-          {providerLabel(s.provider)} payer {s.billing_account_id}
+          {providerName(s.provider)} payer {s.billing_account_id}
         </h3>
         <Badge e={run} />
       </div>
@@ -144,7 +144,7 @@ function Discovery({ tenantId }: { tenantId: string }) {
         const last = as.reduce((x, a) => (a.last_seen_at > x ? a.last_seen_at : x), as[0].last_seen_at)
         return (
           <li key={provider}>
-            {providerLabel(provider)} account discovery: {as.length} account{as.length === 1 ? '' : 's'} found, last run <TimeAgo iso={last} />
+            {providerName(provider)} account discovery: {as.length} account{as.length === 1 ? '' : 's'} found, last run <TimeAgo iso={last} />
           </li>
         )
       })}
@@ -211,7 +211,7 @@ function MonthWhy({ tenantId, month }: { tenantId: string; month: string }) {
       why = (
         <>
           <p>
-            Keel pulled the bill for {providerLabel(hit.s.provider)} payer {hit.s.billing_account_id} <TimeAgo iso={hit.m.checked_at} /> and it had no costs.
+            Keel pulled the bill for {providerName(hit.s.provider)} payer {hit.s.billing_account_id} <TimeAgo iso={hit.m.checked_at} /> and it had no costs.
           </p>
           <Explanation e={explainMonth(hit.m, hit.s)} headline={false} />
         </>
