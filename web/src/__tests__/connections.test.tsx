@@ -171,16 +171,16 @@ describe('cloud connections (ADR-0022)', () => {
     }
     mockFetch({ 'GET /auth/me': admin, ...tenants })
     render(<App />)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Connections' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Connections' }))
     expect(await screen.findByRole('article', { name: 'HarmonyX payer' })).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'TAT' }))
-    await waitFor(() => expect(screen.queryByRole('tab', { name: 'Connections' })).toBeNull())
+    await userEvent.click(screen.getByRole('link', { name: 'TAT' }))
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Connections' })).toBeNull())
 
     cleanup()
     const lead: Principal = { ...admin, bindings: [{ role: 'team_lead', tenant_id: home }] }
     mockFetch({ 'GET /auth/me': lead, ...tenants })
     render(<App />)
-    expect(await screen.findByRole('tab', { name: 'Budgets' })).toBeTruthy()
-    expect(screen.queryByRole('tab', { name: 'Connections' })).toBeNull()
+    expect(await screen.findByRole('link', { name: 'Budgets' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Connections' })).toBeNull()
   })
 })
