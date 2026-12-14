@@ -89,7 +89,9 @@ describe('Activity', () => {
     const detail = screen.getAllByText('keel.cloud_connection.tested')[0]
     expect(detail.closest('details')?.hasAttribute('open')).toBe(false)
     expect(screen.queryByText('user:demo@harmonyx.co', { selector: '.what' })).toBeNull()
-    expect(screen.getAllByText(/^15 Oct 2026, \d\d:\d\d$/).length).toBe(4)
+    // one heading for the day, then each row gives only its time
+    expect(screen.getByRole('heading', { name: '15 Oct 2026' })).toBeTruthy()
+    expect(screen.getAllByText(/^\d\d:\d\d$/).length).toBe(4)
   })
 
   it('filters by what happened from a list of plain names, not a typed identifier', async () => {

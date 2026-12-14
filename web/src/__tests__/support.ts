@@ -16,7 +16,7 @@ export function mockFetch(routes: Routes) {
       calls.push(url.pathname + url.search)
       if (!(url.pathname in routes)) return new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 })
       const v = routes[url.pathname]
-      const body = typeof v === 'function' ? (v as (u: URL) => unknown)(url) : v
+      const body = typeof v === 'function' ? await (v as (u: URL) => unknown)(url) : v
       if (body instanceof Response) return body
       return new Response(JSON.stringify(body), { status: 200 })
     }),

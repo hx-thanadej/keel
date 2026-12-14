@@ -16,6 +16,8 @@ import {
 } from './api'
 import { dateTime } from './fmt'
 import { count, enforcementPoint, policyName, severity } from './labels'
+import { NoMatches } from './ListParts'
+import { useQueryState } from './listQuery'
 
 /** A section's data: loading, failed with a message, or loaded. Only a loaded section may show an empty state. */
 type Loaded<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T }
@@ -34,9 +36,29 @@ function load<T>(p: Promise<T>, set: (l: Loaded<T>) => void, stale: () => boolea
 
 const SectionError = ({ text }: { text?: string }) => (text ? <p className="notice error" role="alert">{text}</p> : null)
 
+const GAPS_KEY = 'keel.compliance.gapsOnly'
+const defaults = { framework: 'iso27001', gaps: '' }
+const allowed = { framework: frameworks.map(([id]) => id), gaps: ['0', '1'] }
+
+/**
+ * "Gaps only" is a person's habit as much as a view, so it is remembered for their next visit; a link that says
+ * `gaps=0` or `gaps=1` still wins, so a shared view looks the way its sender saw it.
+ */
+function useGapsOnly(fromLink: string): [boolean, (on: boolean) => void] {
+  const [remembered, setRemembered] = useState(() => window.localStorage.getItem(GAPS_KEY) === '1')
+  const on = fromLink === '' ? remembered : fromLink === '1'
+  return [on, (next) => (window.localStorage.setItem(GAPS_KEY, next ? '1' : '0'), setRemembered(next))]
+}
+
 /** Compliance: per-framework Control coverage with gaps, evidence export, and PDPA state (#192). */
 export function ComplianceView({ tenantId, canConfigure, onOpenFinding }: { tenantId: string; canConfigure: boolean; onOpenFinding: (id: string) => void }) {
-  const [framework, setFramework] = useState<FrameworkId>('iso27001')
+  const { state: q, set } = useQueryState(defaults, allowed)
+  const framework = q.framework as FrameworkId
+  const [gapsOnly, rememberGaps] = useGapsOnly(q.gaps)
+  const setGapsOnly = (on: boolean) => {
+    rememberGaps(on)
+    set({ gaps: on ? '1' : '0' })
+  }
   const [report, setReport] = useState<Loaded<ControlReport>>({ state: 'loading' })
 
   useEffect(() => {
@@ -52,7 +74,7 @@ export function ComplianceView({ tenantId, canConfigure, onOpenFinding }: { tena
       <div className="toolbar">
         <label>
           Framework{' '}
-          <select value={framework} onChange={(e) => setFramework(e.target.value as FrameworkId)}>
+          <select value={framework} onChange={(e) => set({ framework: e.target.value })}>
             {frameworks.map(([id, name]) => (
               <option key={id} value={id}>
                 {name}
@@ -65,7 +87,7 @@ export function ComplianceView({ tenantId, canConfigure, onOpenFinding }: { tena
       <h2>Controls</h2>
       {report.state === 'loading' && <p className="muted">Loading controls…</p>}
       <SectionError text={report.state === 'error' ? report.message : undefined} />
-      {report.state === 'ok' && <Controls report={report.data} framework={framework} onOpenFinding={onOpenFinding} />}
+      {report.state === 'ok' && <Controls report={report.data} framework={framework} gapsOnly={gapsOnly} onGapsOnly={setGapsOnly} onOpenFinding={onOpenFinding} />}
 
       <h2>Evidence export</h2>
       <Evidence key={framework} tenantId={tenantId} framework={framework} />
@@ -104,8 +126,7 @@ function OpenFindings({ open, onOpen }: { open: ControlView['open_findings']; on
   )
 }
 
-function Controls({ report, framework, onOpenFinding }: { report: ControlReport; framework: FrameworkId; onOpenFinding: (id: string) => void }) {
-  const [gapsOnly, setGapsOnly] = useState(false)
+function Controls({ report, framework, gapsOnly, onGapsOnly, onOpenFinding }: { report: ControlReport; framework: FrameworkId; gapsOnly: boolean; onGapsOnly: (on: boolean) => void; onOpenFinding: (id: string) => void }) {
   const summary = report.frameworks.find((f) => f.id.toLowerCase() === framework)
   if (!summary) return <p className="muted">Keel maps no Controls to this framework yet.</p>
   const all = report.controls.filter((c) => c.framework === summary.id)
@@ -116,13 +137,20 @@ function Controls({ report, framework, onOpenFinding }: { report: ControlReport;
         {summary.name}: {summary.covered} of {summary.controls} controls covered, {summary.gaps} {summary.gaps === 1 ? 'gap' : 'gaps'}. {summary.mapped} mapped to a Keel policy,
         across {report.services} {report.services === 1 ? 'service' : 'services'}.
       </p>
+      <div className="coverage" role="progressbar" aria-label="Controls covered" aria-valuemin={0} aria-valuemax={summary.controls} aria-valuenow={summary.covered}>
+        <div style={{ width: `${summary.controls === 0 ? 0 : (100 * summary.covered) / summary.controls}%` }} />
+      </div>
       <label>
-        <input type="checkbox" checked={gapsOnly} onChange={(e) => setGapsOnly(e.target.checked)} /> Show gaps only
+        <input type="checkbox" checked={gapsOnly} onChange={(e) => onGapsOnly(e.target.checked)} /> Show gaps only
       </label>
       {shown.length === 0 ? (
-        <p className="muted">{gapsOnly ? 'No gaps in this framework.' : 'No Controls in this framework.'}</p>
+        gapsOnly ? (
+          <NoMatches lead="No gaps in this framework." detail={`Gaps only is on, so the ${count(all.length, 'covered control')} ${all.length === 1 ? 'is' : 'are'} hidden.`} filters={[]} onClear={() => onGapsOnly(false)} />
+        ) : (
+          <p className="muted">No Controls in this framework.</p>
+        )
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap scroll-table" role="region" aria-label="Controls table" tabIndex={0}>
           <table className="data-table controls">
             <caption className="muted">{summary.name} Controls</caption>
             <thead>

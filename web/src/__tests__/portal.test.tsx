@@ -110,7 +110,7 @@ describe('portal', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'Activity' }))
     expect((await screen.findAllByText('admin@harmonyx.co created a project')).length).toBe(50)
     expect(screen.getByText('Who may do what: deny')).toBeTruthy() // failed entry says which policy refused, in words
-    await userEvent.click(screen.getByRole('button', { name: 'Load older' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 50 older events' }))
     await waitFor(() => expect(screen.getAllByText('admin@harmonyx.co created a project').length).toBe(53))
     expect(calls.some((c) => c.includes('before=51'))).toBe(true)
 
