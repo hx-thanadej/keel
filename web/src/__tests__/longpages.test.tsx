@@ -223,11 +223,20 @@ describe('Findings', () => {
 
   it('shows the last page that exists when the address asks for one past the end', async () => {
     open('findings', '?page=99')
-    serve(Array.from({ length: 45 }, (_, i) => finding(`k${i}`)))
+    // The clamped page 3 is fetched after the empty page 99 answers; hold it back so the cards arrive late, as they do on a slow machine.
+    const endpoint = findingsEndpoint(Array.from({ length: 45 }, (_, i) => finding(`k${i}`)))
+    mockFetch({
+      '/auth/me': operator,
+      ...tenantRoutes,
+      [`/v1/tenants/${tat}/findings`]: async (u: URL) => {
+        if (u.searchParams.get('offset') === '40') await new Promise((r) => setTimeout(r, 100))
+        return endpoint(u)
+      },
+    })
     render(<App />)
     await screen.findByText('Page 3 of 3')
     expect(query().get('page')).toBe('3')
-    expect(titles()).toHaveLength(5)
+    await waitFor(() => expect(titles()).toHaveLength(5))
   })
 
   it('shows resolved findings with their reason when asked, read from the server', async () => {
@@ -530,6 +539,26 @@ describe('Activity', () => {
     await userEvent.selectOptions(screen.getByLabelText('What happened'), '')
     expect(query().has('type')).toBe(false)
     expect(query().get('who')).toBe('demo@harmonyx.co')
+  })
+
+  // A date input holds a calendar day with no zone. It used to be read as midnight UTC, which is the evening before in Los Angeles.
+  it.each([
+    ['America/Los_Angeles', '2026-12-31T08:00:00.000Z'],
+    ['Asia/Bangkok', '2026-12-30T17:00:00.000Z'],
+    ['UTC', '2026-12-31T00:00:00.000Z'],
+  ])('reads the Since day as the reader\'s own day in %s', async (zone, startOfDay) => {
+    const before = process.env.TZ
+    process.env.TZ = zone
+    try {
+      open('activity', '?since=2026-12-31')
+      const urls = serve([])
+      render(<App />)
+      expect(await screen.findByText(/anything since 31 Dec 2026/)).toBeTruthy()
+      expect(urls.at(-1)!.searchParams.get('since')).toBe(startOfDay)
+      expect((screen.getByLabelText('Since') as HTMLInputElement).value).toBe('2026-12-31')
+    } finally {
+      process.env.TZ = before
+    }
   })
 
   it('shows older events 50 at a time, says which ones, and moves focus to the first of the new page', async () => {

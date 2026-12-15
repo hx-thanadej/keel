@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Activity } from './api'
 import { activityCategory, activityTypes, describeActivity } from './activityLabels'
-import { date, exactTime, number, relativeTime, timeOfDay } from './fmt'
+import { calendarDay, date, exactTime, number, relativeTime, startOfLocalDay, timeOfDay } from './fmt'
 import { count, plainText } from './labels'
 import { NoMatches, ResultCount } from './ListParts'
 import { useQueryState } from './listQuery'
@@ -51,7 +51,7 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
   const filter = (before?: number) => ({
     actor: actorQuery(actor.trim()) || undefined,
     type: type || undefined,
-    since: since ? new Date(since).toISOString() : undefined,
+    since: since ? startOfLocalDay(since) : undefined,
     before,
     limit: PAGE,
   })
@@ -115,7 +115,7 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
     else acc.push({ key, at: a.occurred_at, rows: [a] })
     return acc
   }, [])
-  const on = [actor && `the person “${actor}”`, type && `the event “${typeName(type)}”`, since && `anything since ${date(since)}`].filter((x): x is string => Boolean(x))
+  const on = [actor && `the person “${actor}”`, type && `the event “${typeName(type)}”`, since && `anything since ${calendarDay(since)}`].filter((x): x is string => Boolean(x))
 
   return (
     <section>

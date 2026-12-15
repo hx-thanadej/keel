@@ -50,6 +50,15 @@ const clock = (w: Wall) => `${two(w.hour)}:${two(w.minute)}`
 /** "8 Nov 2026". Text that is not a date comes back as it was. */
 export const date = (iso: string, { timeZone }: Zone = {}) => (valid(iso) ? day(wall(iso, timeZone)) : iso)
 
+/** "31 Dec 2026" for a calendar day typed as "2026-12-31". It names the same day in every zone, never the one before. */
+export const calendarDay = (ymd: string) => date(ymd, { timeZone: 'UTC' })
+
+/** The instant, as ISO text, at which the reader's own calendar day "2026-12-31" begins, for a server filter. */
+export function startOfLocalDay(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(y, m - 1, d).toISOString()
+}
+
 /** "15 Oct 2026, 18:19" in the reader's time zone, or in UTC with the suffix when a deadline must read the same for everyone. */
 export function dateTime(iso: string, opts: Zone & { utc?: boolean } = {}): string {
   if (!valid(iso)) return iso

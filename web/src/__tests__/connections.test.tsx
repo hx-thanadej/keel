@@ -145,6 +145,28 @@ describe('cloud connections (ADR-0022)', () => {
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
   })
 
+  it('keeps the typed keys when the replace dialog is cancelled, and forgets them once they are saved', async () => {
+    const calls = mockFetch({
+      'GET /v1/cloud-connections': { items: [conn] },
+      'PATCH /v1/cloud-connections/c-1': () => ({ ...conn, secret_id: '****9ZZZ', rotated_at: '2026-10-15T03:00:00Z' }),
+    })
+    render(<ConnectionsView />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Rotate keys' }))
+    await userEvent.type(screen.getByLabelText('New SecretId'), 'TESTIDrotatedrotatedrotated9ZZZ')
+    await userEvent.type(screen.getByLabelText('New SecretKey'), 'rotated-secret-key-0123456789')
+    await userEvent.click(screen.getByRole('button', { name: 'Save new keys' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Replace the stored keys' })).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect((screen.getByLabelText('New SecretId') as HTMLInputElement).value).toBe('TESTIDrotatedrotatedrotated9ZZZ')
+    expect((screen.getByLabelText('New SecretKey') as HTMLInputElement).value).toBe('rotated-secret-key-0123456789')
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+    await userEvent.click(screen.getByRole('button', { name: 'Save new keys' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Replace the stored keys' })).getByRole('button', { name: 'Replace keys' }))
+    expect(await screen.findByText('****9ZZZ')).toBeTruthy()
+    expect(screen.queryByLabelText('New SecretKey')).toBeNull()
+    expect(document.body.innerHTML).not.toContain('rotated-secret-key-0123456789')
+  })
+
   it('shows the server error next to the form', async () => {
     mockFetch({
       'GET /v1/cloud-connections': { items: [] },
