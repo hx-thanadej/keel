@@ -10,5 +10,5 @@ export default defineConfig({
     // Same origin in dev, so the session cookie and CSRF checks behave as in production.
     proxy: { '/healthz': api, '/auth': api, '/v1': api },
   },
-  test: { environment: 'jsdom', setupFiles: ['./src/__tests__/setup.ts'] },
+  test: { environment: 'jsdom', env: { TZ: 'UTC' }, setupFiles: ['./src/__tests__/setup.ts'] },
 })

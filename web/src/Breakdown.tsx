@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { finops, fmtMoney, type BreakdownRow } from './api'
+import { finops, type BreakdownRow } from './api'
+import { money } from './fmt'
 
 /** Where the money went: top services or resources, ranked, single hue. */
 export function Breakdown({ tenantId, from, to, project, environment }: { tenantId: string; from: string; to: string; project?: string; environment?: string }) {
@@ -40,7 +41,7 @@ export function Breakdown({ tenantId, from, to, project, environment }: { tenant
               {r.key}
               {by === 'resource' && <span className="muted"> · {r.service}</span>}
             </span>
-            <span className="amt">{fmtMoney(r.effective, r.currency)}</span>
+            <span className="amt">{money(r.effective, r.currency)}</span>
             <span className="bar" style={{ width: `${(Number(r.effective || 0) / max) * 100}%` }} aria-hidden />
           </li>
         ))}

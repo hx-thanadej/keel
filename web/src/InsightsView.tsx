@@ -13,13 +13,14 @@ import {
   type ScorecardReport,
 } from './api'
 import { actorName } from './activityLabels'
+import { monthLabel } from './fmt'
 import { humanize } from './labels'
 
 const message = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to do that here.' : (e as Error).message)
 const loadMessage = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to see this here.' : (e as Error).message)
 const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v * 100)}%`)
 const hours = (v: number | null | undefined) => (v == null ? '—' : v < 48 ? `${v.toFixed(1)} h` : `${(v / 24).toFixed(1)} d`)
-const monthName = (iso: string) => new Date(iso).toLocaleString('en-GB', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+const monthName = (iso: string) => monthLabel(iso, { shortYear: true })
 
 /** Insights: DORA trend, scorecards, decisions, monthly reports, evidence and maturity (#155). */
 type Section = 'dora' | 'cards' | 'reports' | 'maturity'

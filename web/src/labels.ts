@@ -4,6 +4,7 @@
  * fails when one is missing (see __tests__/labels.test.ts). A name with no entry
  * still reads as words, so a new one never shows up as a raw identifier.
  */
+import { number } from './fmt'
 
 /** "landing_zone_drift" -> "Landing zone drift". Replaces every separator, not just the first. */
 export function humanize(raw: string): string {
@@ -193,4 +194,4 @@ const roles: Record<string, string> = {
 export const roleName = (r: string) => roles[r] ?? humanize(r)
 
 /** A short plural for a count: `count(5, 'service')` is "5 services". */
-export const count = (n: number, noun: string) => `${n.toLocaleString('en-GB')} ${noun}${n === 1 ? '' : 's'}`
+export const count = (n: number, noun: string) => `${number(n)} ${noun}${n === 1 ? '' : 's'}`

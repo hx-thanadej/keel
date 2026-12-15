@@ -39,8 +39,10 @@ describe('Findings', () => {
     open('findings')
     mockFetch({ '/auth/me': operator, ...tenantRoutes, [`/v1/tenants/${tat}/findings`]: findingsEndpoint([finding({ due_at: '2026-11-08T12:00:00Z' })]) })
     render(<App />)
-    expect(await screen.findByText(/Due 8 Nov 2026$/)).toBeTruthy()
-    expect(screen.getByText(/First seen 1 Oct 2026, \d\d:\d\d$/)).toBeTruthy()
+    const text = (re: RegExp) => (_: string, el: Element | null) => el?.tagName === 'SPAN' && re.test(el.textContent ?? '')
+    expect(await screen.findByText(text(/^Due 8 Nov 2026$/))).toBeTruthy()
+    expect(screen.getByText(text(/^First seen 1 Oct 2026, \d\d:\d\d$/))).toBeTruthy()
+    expect(screen.getByText('8 Nov 2026').getAttribute('title')).toMatch(/^8 Nov 2026, \d\d:\d\d:\d\d \S+$/)
   })
 })
 

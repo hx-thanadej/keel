@@ -2,9 +2,11 @@ import { useEffect, useId, useState } from 'react'
 import { connections, type CloudConnection, type ConnectionKeys } from './api'
 import { BillSyncSection } from './BillSyncStatus'
 import { actorName } from './activityLabels'
-import { dateTime } from './fmt'
+import { Moment } from './Moment'
+import { useDialog } from './useDialog'
+import { Field, FormStatus } from './Field'
+import { useFieldErrors } from './useFieldErrors'
 
-const when = dateTime
 const message = (e: unknown) => String((e as Error)?.message ?? e)
 
 /**
@@ -57,8 +59,9 @@ function ConnectionCard({
   const titleId = useId()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [tested, setTested] = useState<string>()
   const [rotating, setRotating] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [dialog, ask] = useDialog()
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
@@ -71,16 +74,34 @@ function ConnectionCard({
       setBusy(false)
     }
   }
-  const test = () => run(async () => onChange(await connections.test(c.id)))
-  const remove = () =>
+  const test = () =>
     run(async () => {
-      await connections.remove(c.id)
-      onDeleted()
+      setTested(undefined)
+      const next = await connections.test(c.id)
+      onChange(next)
+      setTested(next.last_test?.ok ? 'The test passed: Keel can use this key.' : 'The test failed. The reason is under Last test.')
+    })
+  const remove = () =>
+    ask({
+      title: 'Delete this connection',
+      consequence: `Keel forgets the stored keys for ${c.name} and stops reading Tencent with them. It does not delete the CAM user or its key in Tencent Cloud. This cannot be undone; add the connection again to restore it.`,
+      confirmLabel: 'Delete connection',
+      tone: 'danger',
+      run: async () => {
+        await connections.remove(c.id)
+        onDeleted()
+      },
     })
   const rotate = (keys: ConnectionKeys) =>
-    run(async () => {
-      onChange(await connections.update(c.id, { keys }))
-      setRotating(false)
+    ask({
+      title: 'Replace the stored keys',
+      consequence: `Keel starts using the new keys for ${c.name} straight away and forgets the old ones. It does not delete the old key in Tencent Cloud; disable and delete it there once Test connection passes.`,
+      confirmLabel: 'Replace keys',
+      tone: 'danger',
+      run: async () => {
+        onChange(await connections.update(c.id, { keys }))
+        setRotating(false)
+      },
     })
 
   return (
@@ -103,17 +124,23 @@ function ConnectionCard({
         <dd>{c.secret_id}</dd>
         <dt>Added</dt>
         <dd>
-          {when(c.created_at)} by {actorName(c.created_by)}
+          <Moment iso={c.created_at} /> by {actorName(c.created_by)}
         </dd>
         <dt>Keys rotated</dt>
-        <dd>{c.rotated_at ? when(c.rotated_at) : 'never'}</dd>
+        <dd>{c.rotated_at ? <Moment iso={c.rotated_at} /> : 'never'}</dd>
         <dt>Last test</dt>
         <dd>
-          {!c.last_test
-            ? 'Not tested yet'
-            : c.last_test.ok
-              ? `Passed: account ${c.last_test.caller_uin}, ${when(c.last_test.at)}`
-              : `Failed: ${c.last_test.detail}, ${when(c.last_test.at)}`}
+          {!c.last_test ? (
+            'Not tested yet'
+          ) : c.last_test.ok ? (
+            <>
+              Passed: account {c.last_test.caller_uin}, <Moment iso={c.last_test.at} />
+            </>
+          ) : (
+            <>
+              Failed: {c.last_test.detail}, <Moment iso={c.last_test.at} />
+            </>
+          )}
         </dd>
       </dl>
       {error && (
@@ -122,28 +149,19 @@ function ConnectionCard({
         </p>
       )}
       <div className="toolbar">
-        <button type="button" className="primary" onClick={test} disabled={busy}>
-          Test connection
+        <button type="button" className="primary" onClick={test} disabled={busy} aria-busy={busy}>
+          {busy ? 'Testing…' : 'Test connection'}
         </button>
-        <button type="button" onClick={() => setRotating((r) => !r)} disabled={busy}>
+        <button type="button" className="secondary" onClick={() => setRotating((r) => !r)} disabled={busy} aria-expanded={rotating}>
           Rotate keys
         </button>
-        {confirmDelete ? (
-          <>
-            <button type="button" onClick={remove} disabled={busy}>
-              Delete permanently
-            </button>
-            <button type="button" onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </button>
-          </>
-        ) : (
-          <button type="button" onClick={() => setConfirmDelete(true)} disabled={busy}>
-            Delete
-          </button>
-        )}
+        <button type="button" className="danger-outline" onClick={remove} disabled={busy}>
+          Delete
+        </button>
       </div>
+      <FormStatus ok={tested} />
       {rotating && <KeyFields label="New " submit="Save new keys" onSubmit={rotate} />}
+      {dialog}
     </article>
   )
 }
@@ -152,25 +170,31 @@ function ConnectionCard({
 function KeyFields({ label, submit, onSubmit }: { label: string; submit: string; onSubmit: (k: ConnectionKeys) => void }) {
   const [id, setId] = useState('')
   const [key, setKey] = useState('')
+  const errors = useFieldErrors()
+  const problem = { id: id.trim() ? null : 'Paste the SecretId of the new key.', key: key.trim() ? null : 'Paste the SecretKey of the new key.' }
   return (
     <form
-      className="card toolbar"
+      className="card form"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault()
+        if (!errors.attempt(problem, e)) return
         onSubmit({ secret_id: id.trim(), secret_key: key.trim() })
         setId('')
         setKey('')
       }}
     >
-      <label>
-        {label}SecretId <input value={id} onChange={(e) => setId(e.target.value)} required autoComplete="off" spellCheck={false} />
-      </label>
-      <label>
-        {label}SecretKey <input type="password" value={key} onChange={(e) => setKey(e.target.value)} required autoComplete="new-password" />
-      </label>
-      <button className="primary" type="submit">
-        {submit}
-      </button>
+      <Field label={`${label}SecretId`} help="The access key ID from the CAM user, starting AKID." error={errors.shows('id') ? problem.id : null}>
+        {(p) => <input {...p} value={id} onChange={(e) => setId(e.target.value)} onBlur={() => errors.leave('id')} required autoComplete="off" spellCheck={false} />}
+      </Field>
+      <Field label={`${label}SecretKey`} help="Shown only once, when the key is created. Keel never displays it again." error={errors.shows('key') ? problem.key : null}>
+        {(p) => <input {...p} type="password" value={key} onChange={(e) => setKey(e.target.value)} onBlur={() => errors.leave('key')} required autoComplete="new-password" />}
+      </Field>
+      <div className="actions">
+        <button className="primary" type="submit">
+          {submit}
+        </button>
+      </div>
     </form>
   )
 }
@@ -184,12 +208,25 @@ function AddConnection({ onAdded }: { onAdded: (c: CloudConnection) => void }) {
   const [secretId, setSecretId] = useState('')
   const [secretKey, setSecretKey] = useState('')
   const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const errors = useFieldErrors()
+
+  const problem = {
+    name: name.trim() ? null : 'Give the connection a name, for example “HarmonyX payer”.',
+    payer: /^[0-9]{5,20}$/.test(payer.trim()) ? null : 'The payer UIN is the account number: digits only, 5 to 20 of them.',
+    region: region.trim() ? null : 'Enter the region Keel should call, for example ap-bangkok.',
+    secretId: secretId.trim() ? null : 'Paste the SecretId of the CAM user’s access key.',
+    secretKey: secretKey.trim() ? null : 'Paste the SecretKey of the same access key.',
+  }
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(undefined)
+    if (!errors.attempt(problem, e)) return
     const keys = { secret_id: secretId.trim(), secret_key: secretKey.trim() }
+    // The secret leaves the page as soon as it is sent, whatever the answer; after a refusal it has to be typed again.
     setSecretKey('')
+    setBusy(true)
     try {
       const c = await connections.create({
         provider: 'tencent',
@@ -203,43 +240,42 @@ function AddConnection({ onAdded }: { onAdded: (c: CloudConnection) => void }) {
       setSecretId('')
       onAdded(c)
     } catch (err) {
-      setError(message(err))
+      setError(`${message(err)} The SecretKey was cleared; paste it again to retry.`)
+    } finally {
+      setBusy(false)
     }
   }
 
   return (
-    <form className="card inline" onSubmit={add} aria-label="Add Tencent connection">
+    <form className="card form" noValidate onSubmit={add} aria-label="Add Tencent connection">
       <h2>Add Tencent connection</h2>
-      <label>
-        Name <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
-      </label>
-      <label>
-        Payer UIN <input value={payer} onChange={(e) => setPayer(e.target.value)} required pattern="[0-9]{5,20}" inputMode="numeric" />
-      </label>
-      <label>
-        Default region <input value={region} onChange={(e) => setRegion(e.target.value)} required />
-      </label>
-      <label>
-        Organisation region <input value={orgRegion} onChange={(e) => setOrgRegion(e.target.value)} placeholder="optional" />
-      </label>
-      <label>
-        Member role <input value={memberRole} onChange={(e) => setMemberRole(e.target.value)} placeholder="optional" />
-      </label>
-      <label>
-        SecretId <input value={secretId} onChange={(e) => setSecretId(e.target.value)} required autoComplete="off" spellCheck={false} />
-      </label>
-      <label>
-        SecretKey <input type="password" value={secretKey} onChange={(e) => setSecretKey(e.target.value)} required autoComplete="new-password" />
-      </label>
-      <p className="muted">Keel seals the key and never shows it again. Give its CAM user read-only policies.</p>
-      {error && (
-        <p className="notice error" role="alert">
-          {error}
-        </p>
-      )}
-      <button className="primary" type="submit">
-        Add connection
-      </button>
+      <Field label="Name" help="Only for you to recognise it, for example “HarmonyX payer”." error={errors.shows('name') ? problem.name : null}>
+        {(p) => <input {...p} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => errors.leave('name')} required maxLength={100} />}
+      </Field>
+      <Field label="Payer UIN" help="The account number (UIN) of the Tencent account that pays the bills. In the Tencent Cloud console, open Account Info and copy the Account ID." error={errors.shows('payer') ? problem.payer : null}>
+        {(p) => <input {...p} value={payer} onChange={(e) => setPayer(e.target.value)} onBlur={() => errors.leave('payer')} required pattern="[0-9]{5,20}" inputMode="numeric" />}
+      </Field>
+      <Field label="Default region" help="The Tencent region Keel calls by default, for example ap-bangkok." error={errors.shows('region') ? problem.region : null}>
+        {(p) => <input {...p} value={region} onChange={(e) => setRegion(e.target.value)} onBlur={() => errors.leave('region')} required />}
+      </Field>
+      <Field label="Organisation region" optional help="The region of your Tencent Cloud Organization, for example ap-bangkok. Keel uses it to discover the member accounts. Leave it blank if you do not use an Organization.">
+        {(p) => <input {...p} value={orgRegion} onChange={(e) => setOrgRegion(e.target.value)} />}
+      </Field>
+      <Field label="Member role" optional help="The role Keel assumes in each member account to read it, for example OrganizationAccessControlRole. Leave it blank if Keel should not read member accounts.">
+        {(p) => <input {...p} value={memberRole} onChange={(e) => setMemberRole(e.target.value)} />}
+      </Field>
+      <Field label="SecretId" help="The access key ID of a read-only CAM user." error={errors.shows('secretId') ? problem.secretId : null}>
+        {(p) => <input {...p} value={secretId} onChange={(e) => setSecretId(e.target.value)} onBlur={() => errors.leave('secretId')} required autoComplete="off" spellCheck={false} />}
+      </Field>
+      <Field label="SecretKey" help="Keel seals the key and never shows it again. Give its CAM user read-only policies." error={errors.shows('secretKey') ? problem.secretKey : null}>
+        {(p) => <input {...p} type="password" value={secretKey} onChange={(e) => setSecretKey(e.target.value)} onBlur={() => errors.leave('secretKey')} required autoComplete="new-password" />}
+      </Field>
+      <FormStatus error={error} />
+      <div className="actions">
+        <button className="primary" type="submit" disabled={busy}>
+          {busy ? 'Adding…' : 'Add connection'}
+        </button>
+      </div>
     </form>
   )
 }

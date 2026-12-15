@@ -2,7 +2,7 @@
 // and the words that explain it. The API returns codes; every sentence a
 // person reads is chosen here.
 import { ApiError } from './api'
-import { relativeTime } from './fmt'
+import { monthLabel, money as amount, relativeTime } from './fmt'
 
 export type MonthState = 'loaded' | 'unchanged' | 'empty' | 'blocked' | 'failed'
 export type RunState = 'ok' | 'empty' | 'blocked' | 'failed'
@@ -50,10 +50,7 @@ export type Explained = { badge: string; tone: Tone; headline: string; next?: st
 
 const HOUR = 3_600_000
 
-export const monthName = (m: string) => {
-  const [y, mo] = m.split('-').map(Number)
-  return new Date(Date.UTC(y, mo - 1, 1)).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-}
+export const monthName = (m: string) => monthLabel(m, { long: true })
 
 
 export function sourceLabel(s: SyncStatus): string {
@@ -83,7 +80,7 @@ function retry(s: SyncStatus, reason?: string): string {
   return when
 }
 
-const money = (m: SyncMonth) => (m.total ? `, ${m.total} ${m.currency ?? ''}`.trimEnd() : '')
+const money = (m: SyncMonth) => (m.total ? `, ${amount(m.total, m.currency)}` : '')
 const lines = (n: number) => `${n} line${n === 1 ? '' : 's'}`
 
 export function explainMonth(m: SyncMonth, s: SyncStatus): Explained {

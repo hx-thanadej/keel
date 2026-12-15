@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fmtMoney } from './api'
+import { compactNumber, money, monthLabel } from './fmt'
 
 type Point = { start: string; budget: string; actual: string }
 
@@ -14,7 +14,6 @@ function niceMax(v: number): number {
   return 10 * p
 }
 
-const compact = (n: number) => n.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 
 /**
  * Actual spend as bars, the budget as a dashed reference line. One axis,
@@ -34,8 +33,8 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max)
   const label = (p: Point) =>
     unit === 'day'
-      ? new Date(p.start).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
-      : new Date(p.start).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })
+      ? monthLabel(p.start, { dayOfMonth: true })
+      : monthLabel(p.start, { year: false })
   const every = unit === 'day' ? 5 : 1
   const budgetPath = series.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i) - band / 2},${y(Number(p.budget))}H${x(i) + band / 2}`).join('')
 
@@ -68,8 +67,8 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
               {series.map((p) => (
                 <tr key={p.start}>
                   <td>{label(p)}</td>
-                  <td>{fmtMoney(p.budget)}</td>
-                  <td>{fmtMoney(p.actual)}</td>
+                  <td>{money(p.budget)}</td>
+                  <td>{money(p.actual)}</td>
                 </tr>
               ))}
             </tbody>
@@ -82,7 +81,7 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
               <g key={t}>
                 <line x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--baseline)' : 'var(--gridline)'} strokeWidth={1} vectorEffect="non-scaling-stroke" />
                 <text x={M.left - 6} y={y(t)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--ink-muted)">
-                  {compact(t)}
+                  {compactNumber(t)}
                 </text>
               </g>
             ))}
@@ -112,16 +111,16 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
               ) : null,
             )}
             {series.map((p, i) => (
-              <rect key={p.start} x={x(i) - band / 2} y={M.top} width={band} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${label(p)}: actual ${fmtMoney(p.actual, currency)}, budget ${fmtMoney(p.budget, currency)}`} />
+              <rect key={p.start} x={x(i) - band / 2} y={M.top} width={band} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${label(p)}: actual ${money(p.actual, currency)}, budget ${money(p.budget, currency)}`} />
             ))}
           </svg>
           {hover !== null && (
             <div className="tip" style={{ left: `${(x(hover) / W) * 100}%`, top: `${(y(Math.max(Number(series[hover].actual || 0), Number(series[hover].budget))) / H) * 220 + 34}px` }}>
               <strong>{label(series[hover])}</strong>
               <br />
-              Actual {fmtMoney(series[hover].actual, currency)}
+              Actual {money(series[hover].actual, currency)}
               <br />
-              Budget {fmtMoney(series[hover].budget, currency)}
+              Budget {money(series[hover].budget, currency)}
             </div>
           )}
         </>

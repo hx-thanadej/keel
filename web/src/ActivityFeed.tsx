@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Activity } from './api'
 import { activityCategory, activityTypes, describeActivity } from './activityLabels'
-import { date, dateTime, relativeTime } from './fmt'
+import { date, exactTime, number, relativeTime, timeOfDay } from './fmt'
 import { count, plainText } from './labels'
 import { NoMatches, ResultCount } from './ListParts'
 import { useQueryState } from './listQuery'
@@ -151,7 +151,7 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
         <>
           <ResultCount ref={heading}>
             {trail.length > 0
-              ? `Showing events ${first.toLocaleString('en-GB')} to ${(first + items.length - 1).toLocaleString('en-GB')}, newest first`
+              ? `Showing events ${number(first)} to ${number(first + items.length - 1)}, newest first`
               : more
                 ? `Showing the ${items.length} newest events`
                 : items.length === 1
@@ -166,8 +166,8 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
                   const failed = a.event.data.status_id !== 1
                   return (
                     <li key={a.id} id={`event-${a.id}`} tabIndex={-1} className={failed ? 'failed' : undefined}>
-                      <time dateTime={a.occurred_at} title={`${dateTime(a.occurred_at)}, ${relativeTime(a.occurred_at)}`}>
-                        {new Date(a.occurred_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                      <time dateTime={a.occurred_at} title={`${exactTime(a.occurred_at)}, ${relativeTime(a.occurred_at)}`}>
+                        {timeOfDay(a.occurred_at)}
                       </time>
                       <span className="what">{describeActivity(a).sentence}</span>
                       {a.event.data.why?.reason && <span className="why">“{a.event.data.why.reason}”</span>}
