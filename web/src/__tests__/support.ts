@@ -16,7 +16,7 @@ export function mockFetch(routes: Routes) {
       calls.push(url.pathname + url.search)
       if (!(url.pathname in routes)) return new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 })
       const v = routes[url.pathname]
-      const body = typeof v === 'function' ? (v as (u: URL) => unknown)(url) : v
+      const body = typeof v === 'function' ? await (v as (u: URL) => unknown)(url) : v
       if (body instanceof Response) return body
       return new Response(JSON.stringify(body), { status: 200 })
     }),
@@ -47,3 +47,74 @@ export const tenantRoutes: Routes = {
 }
 
 export const pageNames = ['Budgets', 'Costs', 'Savings', 'Findings', 'Security', 'Compliance', 'Delivery', 'Insights', 'Access', 'Projects', 'Activity', 'Connections']
+
+// ---- Fakes of the list endpoints that page on the server. They answer as the API does: they filter, sort and
+// page the rows they hold, and count the whole, so a test sees what the portal does with the real contract.
+
+type FakeFinding = { severity: string; kind: string; status: string; first_seen_at: string; due_at?: string | null; overdue_at?: string | null }
+const rank = ['critical', 'high', 'medium', 'low']
+const at = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : Infinity)
+
+function tally<T>(rows: T[], key: (r: T) => string, zero: string[] = []) {
+  const out: Record<string, number> = Object.fromEntries(zero.map((k) => [k, 0]))
+  for (const r of rows) out[key(r)] = (out[key(r)] ?? 0) + 1
+  return out
+}
+
+/** Where a request's `limit` and `offset` land, as the API reads them (no limit means 200). */
+const window_ = (u: URL) => ({ limit: Math.min(200, Number(u.searchParams.get('limit') ?? 200)), offset: Number(u.searchParams.get('offset') ?? 0) })
+
+/** GET /findings: filters by status, severity, kind and overdue, sorts, pages, and counts each facet without its own filter. */
+export function findingsEndpoint<F extends FakeFinding>(all: F[]) {
+  return (u: URL) => {
+    const p = u.searchParams
+    const status = p.get('status') ?? 'open'
+    const pass = (f: F, skip: 'status' | 'severity' | 'kind' | '' = '') =>
+      (skip === 'status' || status === 'all' || f.status === status) &&
+      (skip === 'severity' || !p.get('severity') || f.severity === p.get('severity')) &&
+      (skip === 'kind' || !p.get('kind') || f.kind === p.get('kind')) &&
+      (p.get('overdue') !== 'true' || Boolean(f.overdue_at))
+    const sort = p.get('sort') ?? ''
+    const order: Record<string, (a: F, b: F) => number> = {
+      severity: (a, b) => rank.indexOf(a.severity) - rank.indexOf(b.severity),
+      age: (a, b) => at(a.first_seen_at) - at(b.first_seen_at),
+      due: (a, b) => at(a.due_at) - at(b.due_at),
+    }
+    const matching = all.filter((f) => pass(f)).sort(order[sort] ?? (() => 0))
+    const { limit, offset } = window_(u)
+    return {
+      items: matching.slice(offset, offset + limit),
+      total: matching.length,
+      limit,
+      offset,
+      counts: {
+        severity: tally(all.filter((f) => pass(f, 'severity')), (f) => f.severity, rank),
+        kind: tally(all.filter((f) => pass(f, 'kind')), (f) => f.kind),
+        status: tally(all.filter((f) => pass(f, 'status')), (f) => f.status, ['open', 'resolved']),
+      },
+    }
+  }
+}
+
+type FakeRelease = { id: string; service_id: string; created_at: string }
+
+/** GET /releases: newest first, optionally one service or only each service's latest, with the true counts. */
+export function releasesEndpoint<R extends FakeRelease>(all: R[]) {
+  return (u: URL) => {
+    const svc = u.searchParams.get('service')
+    const mine = all.filter((r) => !svc || r.service_id === svc).sort((a, b) => at(b.created_at) - at(a.created_at))
+    const rows = u.searchParams.get('latest') === 'service' ? mine.filter((r, i) => mine.findIndex((x) => x.service_id === r.service_id) === i) : mine
+    const { limit, offset } = window_(u)
+    return { items: rows.slice(offset, offset + limit), total: mine.length, by_service: tally(mine, (r) => r.service_id), limit, offset }
+  }
+}
+
+/** GET /promotions: newest request first, optionally one state, with the count of every state. */
+export function promotionsEndpoint<P extends { state: string; requested_at: string }>(all: P[]) {
+  return (u: URL) => {
+    const state = u.searchParams.get('state')
+    const rows = all.filter((p) => !state || p.state === state).sort((a, b) => at(b.requested_at) - at(a.requested_at))
+    const { limit, offset } = window_(u)
+    return { items: rows.slice(offset, offset + limit), total: rows.length, counts: tally(all, (p) => p.state), limit, offset }
+  }
+}

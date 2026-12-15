@@ -66,6 +66,9 @@ export type Flow = { id: string; kind: string; subject: string; state: string; e
 export type ServiceEntry = { id: string; project_id: string; slug: string; name: string; repository: string; template: string }
 export type Template = { name: string; repo: string; ref: string; description: string }
 export type Release = { id: string; service_id: string; version: string; images: { name: string; digest: string }[]; created_at: string }
+/** A page of Releases with the true size of the whole: `total` counts every Release, `by_service` every Service's own. */
+export type ReleasePage = { items: Release[]; total: number; by_service: Record<string, number>; limit: number; offset: number }
+export type ReleaseQuery = { service?: string; latest?: 'service'; limit?: number; offset?: number }
 export type Decision = { allow: boolean; reasons: string[]; needs_approval: boolean; policy: string }
 export type Promotion = {
   id: string
@@ -77,7 +80,13 @@ export type Promotion = {
   error: string | null
   requested_by: string
   requested_at: string
+  // The Service and version of the Release, so a Promotion names what it moves however old that Release is.
+  service_id: string
+  version: string
 }
+/** A page of Promotions: `total` follows the state filter, `counts` is every state's own count and ignores it. */
+export type PromotionPage = { items: Promotion[]; total: number; counts: Record<string, number>; limit: number; offset: number }
+export type PromotionQuery = { state?: string; limit?: number; offset?: number }
 
 export class ApiError extends Error {
   status: number
@@ -120,6 +129,14 @@ export async function saveDownload(path: string, filename: string) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(href), 1000)
+}
+
+/** `?a=1&b=2` from the keys that are set; an unset key is left out, so the address stays as short as the question. */
+const queryString = (q: Record<string, string | number | boolean | undefined>) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') p.set(k, String(v))
+  const text = p.toString()
+  return text ? `?${text}` : ''
 }
 
 const list = async <T,>(path: string) => (await request<{ items: T[] }>(path)).items
@@ -204,6 +221,20 @@ export type DailyCost = {
   billed: string
   effective: string | null
 }
+/** What the Findings inbox is asked for. Everything is optional; none of it is applied in the browser. */
+export type FindingQuery = { status?: 'open' | 'resolved' | 'all'; severity?: string; kind?: string; overdue?: boolean; sort?: string; limit?: number; offset?: number }
+/**
+ * One page of the inbox with the true size of the whole. `total` is every Finding that passes the filters;
+ * each count in `counts` ignores its own filter and obeys the others, so the chips add up and never lie.
+ */
+export type FindingPage = {
+  items: Finding[]
+  total: number
+  limit: number
+  offset: number
+  counts: { severity: Record<Finding['severity'], number>; kind: Record<string, number>; status: Record<'open' | 'resolved', number> }
+}
+
 export type Finding = {
   id: string
   kind: string
@@ -268,7 +299,7 @@ export const finops = {
   },
   daily: (t: string, from: string, to: string) => list<DailyCost>(`/v1/tenants/${t}/costs/daily?from=${from}&to=${to}`),
   dailyCsvUrl: (t: string, from: string, to: string) => `/v1/tenants/${t}/costs/daily?from=${from}&to=${to}&format=csv`,
-  findings: (t: string) => list<Finding>(`/v1/tenants/${t}/findings`),
+  findings: (t: string, q: FindingQuery = {}) => request<FindingPage>(`/v1/tenants/${t}/findings${queryString({ ...q, overdue: q.overdue ? 'true' : undefined })}`),
   finding: (t: string, id: string) => request<Finding>(`/v1/tenants/${t}/findings/${id}`),
   resolve: (t: string, id: string, resolution: string) => send<Finding>(`/v1/tenants/${t}/findings/${id}/resolve`, 'POST', { resolution }),
   recommendations: (t: string) => list<Recommendation>(`/v1/tenants/${t}/recommendations`),
@@ -286,8 +317,8 @@ export const delivery = {
   templates: (t: string) => list<Template>(`/v1/tenants/${t}/templates`),
   createService: (t: string, project: string, b: { slug: string; title: string; template: string; tier: string }) =>
     post<Flow>(`/v1/tenants/${t}/projects/${project}/services`, b),
-  releases: (t: string) => list<Release>(`/v1/tenants/${t}/releases`),
-  promotions: (t: string) => list<Promotion>(`/v1/tenants/${t}/promotions`),
+  releases: (t: string, q: ReleaseQuery = {}) => request<ReleasePage>(`/v1/tenants/${t}/releases${queryString(q)}`),
+  promotions: (t: string, q: PromotionQuery = {}) => request<PromotionPage>(`/v1/tenants/${t}/promotions${queryString(q)}`),
   preview: (t: string, release: string, env: string) => post<Decision>(`/v1/tenants/${t}/releases/${release}/preview`, { environment_id: env }),
   promote: (t: string, release: string, env: string) => post<Promotion>(`/v1/tenants/${t}/releases/${release}/promote`, { environment_id: env }),
   approve: (t: string, id: string) => post<Promotion>(`/v1/tenants/${t}/promotions/${id}/approve`, {}),

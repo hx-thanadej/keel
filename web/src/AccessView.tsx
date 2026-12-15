@@ -24,7 +24,7 @@ export function AccessView({ tenantId }: { tenantId: string }) {
   useEffect(() => {
     let stale = false
     const ok = <T,>(p: Promise<T>, fallback: T) => p.catch(() => fallback)
-    Promise.all([ok(accessApi.templates(tenantId), []), ok(accessApi.roles(tenantId), []), ok(accessApi.grants(tenantId), []), ok(accessApi.teams(tenantId), []), ok(api.projects(tenantId), []), ok(finops.findings(tenantId), []), ok(api.cloudAccounts(tenantId), [])])
+    Promise.all([ok(accessApi.templates(tenantId), []), ok(accessApi.roles(tenantId), []), ok(accessApi.grants(tenantId), []), ok(accessApi.teams(tenantId), []), ok(api.projects(tenantId), []), ok(finops.findings(tenantId, { kind: 'standing_access' }).then((page) => page.items), []), ok(api.cloudAccounts(tenantId), [])])
       .then(async ([ts, rs, gs, tm, ps, fs, cas]) => {
         const es = (await Promise.all(ps.map((p) => ok(api.environments(tenantId, p.id), [])))).flat()
         if (stale) return
@@ -34,7 +34,7 @@ export function AccessView({ tenantId }: { tenantId: string }) {
         setTeams(tm)
         setEnvs(es)
         setAccounts(cas)
-        setStanding(fs.filter((f) => f.kind === 'standing_access'))
+        setStanding(fs)
       })
       .catch((e: Error) => !stale && setError(e.message))
     return () => {

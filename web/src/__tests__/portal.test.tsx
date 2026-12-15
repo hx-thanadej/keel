@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import App from '../App'
 import { visibleTenantIds, type Principal } from '../api'
+import { findingsEndpoint, promotionsEndpoint, releasesEndpoint } from './support'
 
 const home = 'h-1'
 const tat = 't-1'
@@ -110,8 +111,8 @@ describe('portal', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'Activity' }))
     expect((await screen.findAllByText('admin@harmonyx.co created a project')).length).toBe(50)
     expect(screen.getByText('Who may do what: deny')).toBeTruthy() // failed entry says which policy refused, in words
-    await userEvent.click(screen.getByRole('button', { name: 'Load older' }))
-    await waitFor(() => expect(screen.getAllByText('admin@harmonyx.co created a project').length).toBe(53))
+    await userEvent.click(screen.getByRole('button', { name: 'Show 50 older events' }))
+    await waitFor(() => expect(screen.getAllByText('admin@harmonyx.co created a project').length).toBe(3))
     expect(calls.some((c) => c.includes('before=51'))).toBe(true)
 
     await userEvent.type(screen.getByLabelText('Who'), 'user:x')
@@ -173,10 +174,10 @@ describe('finops screens', () => {
   })
 
   it('findings tab shows rightsizing current → recommended with evidence', async () => {
-    mockFetch({ ...routes([]), [`/v1/tenants/${tat}/findings`]: { items: [{ id: 'f2', kind: 'rightsizing', severity: 'high', status: 'open',
+    mockFetch({ ...routes([]), [`/v1/tenants/${tat}/findings`]: findingsEndpoint([{ id: 'f2', kind: 'rightsizing', severity: 'high', status: 'open',
       title: 'Right-size requests of prod-tke/tat-crm-prod/api/app: save about 21516.00 THB/month',
       detail: { current: { cpu: '2000m', memory: '4096Mi' }, recommended: { cpu: '410m', memory: '1531Mi' }, evidence: { lookback_days: 21, replicas: 2 } },
-      first_seen_at: '2026-09-30T03:00:00Z', resolution: null }] },
+      first_seen_at: '2026-09-30T03:00:00Z', resolution: null }]),
       [`/v1/tenants/${tat}/recommendations`]: { items: [{ id: 'r2', finding_id: 'f2', pr_url: null, state: 'open', provider: 'k8s', account_id: '', environment_id: 'e1',
         resource_id: 'prod-tke/tat-crm-prod/api/app', resource_type: 'k8s_workload', action: 'resize_requests', current: {}, recommended: {} }] } })
     render(<App />)
@@ -202,10 +203,10 @@ describe('finops screens', () => {
   })
 
   it('findings tab shows an off-hours schedule without its machine fields', async () => {
-    mockFetch({ ...routes([]), [`/v1/tenants/${tat}/findings`]: { items: [{ id: 'f3', kind: 'rightsizing', severity: 'high', status: 'open',
+    mockFetch({ ...routes([]), [`/v1/tenants/${tat}/findings`]: findingsEndpoint([{ id: 'f3', kind: 'rightsizing', severity: 'high', status: 'open',
       title: 'Schedule off-hours stop for ins-dev: save about 1770.00 THB/month',
       detail: { current: { schedule: 'always on' }, recommended: { schedule: 'Mon–Fri 08:00–18:00 Asia/Bangkok, off at weekends', start: '08:00', stop: '18:00' }, evidence: { lookback_days: 14 } },
-      first_seen_at: '2026-09-30T03:00:00Z', resolution: null }] } })
+      first_seen_at: '2026-09-30T03:00:00Z', resolution: null }]) })
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Findings' }))
     const line = await screen.findByText(/schedule: always on → Mon–Fri 08:00–18:00 Asia\/Bangkok, off at weekends/)
@@ -218,8 +219,8 @@ describe('finops screens', () => {
       ...routes([]),
       [`/v1/tenants/${tat}/services`]: { items: [{ id: 's1', project_id: 'p1', slug: 'crm-api', name: 'CRM API', repository: '', template: 'go' }] },
       [`/v1/tenants/${tat}/templates`]: { items: [{ name: 'go-service', repo: 'acme/tmpl', ref: 'abc', description: '' }] },
-      [`/v1/tenants/${tat}/releases`]: { items: [{ id: 'r1', service_id: 's1', version: '1.5.0', images: [{ name: 'ccr/tat/crm-api', digest: d }], created_at: '2026-10-01T00:00:00Z' }] },
-      [`/v1/tenants/${tat}/promotions`]: { items: [{ id: 'pr1', release_id: 'r1', environment_id: 'e1', state: 'pending_approval', decision: { allow: true, reasons: [], needs_approval: true, policy: 'keel-promotion@1' }, pr_url: null, error: null, requested_by: 'user:eng@harmonyx.co', requested_at: '2026-10-02T00:00:00Z' }] },
+      [`/v1/tenants/${tat}/releases`]: releasesEndpoint([{ id: 'r1', service_id: 's1', version: '1.5.0', images: [{ name: 'ccr/tat/crm-api', digest: d }], created_at: '2026-10-01T00:00:00Z' }]),
+      [`/v1/tenants/${tat}/promotions`]: promotionsEndpoint([{ id: 'pr1', release_id: 'r1', service_id: 's1', version: '1.5.0', environment_id: 'e1', state: 'pending_approval', decision: { allow: true, reasons: [], needs_approval: true, policy: 'keel-promotion@1' }, pr_url: null, error: null, requested_by: 'user:eng@harmonyx.co', requested_at: '2026-10-02T00:00:00Z' }]),
       [`/v1/tenants/${tat}/flows`]: { items: [{ id: 'f1', kind: 'vend_environment_tencent', subject: 'environment/e1/tencent', state: 'failed', error: 'account: quota', created_by: 'u', created_at: '2026-10-01T00:00:00Z' }] },
       [`/v1/tenants/${tat}/flows/f1`]: { id: 'f1', kind: 'vend_environment_tencent', subject: 'environment/e1/tencent', state: 'failed', error: 'account: quota', created_by: 'u', created_at: '2026-10-01T00:00:00Z', steps: [{ seq: 0, name: 'unit', state: 'succeeded', attempts: 1, error: null }, { seq: 1, name: 'account', state: 'failed', attempts: 8, error: 'quota' }] },
       [`/v1/tenants/${tat}/flows/f1/retry`]: { id: 'f1', state: 'running' },
@@ -502,7 +503,8 @@ describe('finops screens', () => {
       ...routes([]),
       [`/v1/tenants/${tat}/controls`]: controlReport,
       [`/v1/tenants/${tat}/pdpa`]: pdpaOverview(),
-      [`/v1/tenants/${tat}/findings`]: { items: [finding('v1', 'CVE-2026-7 in openssl', 'critical'), finding('v2', 'SQL injection in crm-api', 'high')] },
+      [`/v1/tenants/${tat}/findings`]: findingsEndpoint([finding('v1', 'CVE-2026-7 in openssl', 'critical'), finding('v2', 'SQL injection in crm-api', 'high')]),
+      [`/v1/tenants/${tat}/findings/v2`]: finding('v2', 'SQL injection in crm-api', 'high'),
     })
     render(<App />)
     await compliancePage()
@@ -523,13 +525,13 @@ describe('finops screens', () => {
     expect(card.id).toBe('finding-v2')
   })
 
-  it('a linked Finding outside the loaded list is fetched by id and focused', async () => {
+  it('a linked Finding is fetched by id, shown first and focused, however long the list is', async () => {
     const finding = (id: string, title: string, severity: string) => ({ id, kind: 'vulnerability', severity, status: 'open', title, detail: {}, first_seen_at: '2026-10-01T00:00:00Z', resolution: null })
     const calls = mockFetch({
       ...routes([]),
       [`/v1/tenants/${tat}/controls`]: controlReport,
       [`/v1/tenants/${tat}/pdpa`]: pdpaOverview(),
-      [`/v1/tenants/${tat}/findings`]: { items: Array.from({ length: 200 }, (_, i) => finding(`c${i}`, `Overdue cost anomaly ${i}`, 'low')) },
+      [`/v1/tenants/${tat}/findings`]: findingsEndpoint(Array.from({ length: 200 }, (_, i) => finding(`c${i}`, `Overdue cost anomaly ${i}`, 'low'))),
       [`/v1/tenants/${tat}/findings/v2`]: finding('v2', 'SQL injection in crm-api', 'high'),
     })
     render(<App />)
@@ -539,7 +541,7 @@ describe('finops screens', () => {
     const card = (await screen.findByText('SQL injection in crm-api')).closest('article') as HTMLElement
     await waitFor(() => expect(document.activeElement).toBe(card))
     expect(card.id).toBe('finding-v2')
-    expect(screen.getByRole('status').textContent).toMatch(/not among the 200 Findings listed below/)
+    expect(screen.getByRole('status').textContent).toMatch(/Showing the finding you linked to first/)
     expect(calls).toContain(`/v1/tenants/${tat}/findings/v2`)
   })
 
@@ -548,7 +550,7 @@ describe('finops screens', () => {
       ...routes([]),
       [`/v1/tenants/${tat}/controls`]: controlReport,
       [`/v1/tenants/${tat}/pdpa`]: pdpaOverview(),
-      [`/v1/tenants/${tat}/findings`]: { items: [] },
+      [`/v1/tenants/${tat}/findings`]: findingsEndpoint([]),
       [`/v1/tenants/${tat}/findings/v2`]: new Response('{"error":"not found"}', { status: 404 }),
     })
     render(<App />)
@@ -564,7 +566,8 @@ describe('finops screens', () => {
       ...routes([]),
       [`/v1/tenants/${tat}/controls`]: controlReport,
       [`/v1/tenants/${tat}/pdpa`]: pdpaOverview(),
-      [`/v1/tenants/${tat}/findings`]: { items: [finding('v1', 'CVE-2026-7 in openssl', 'critical'), finding('v2', 'SQL injection in crm-api', 'high')] },
+      [`/v1/tenants/${tat}/findings`]: findingsEndpoint([finding('v1', 'CVE-2026-7 in openssl', 'critical'), finding('v2', 'SQL injection in crm-api', 'high')]),
+      [`/v1/tenants/${tat}/findings/v2`]: finding('v2', 'SQL injection in crm-api', 'high'),
     })
     render(<App />)
     await compliancePage()
@@ -670,7 +673,7 @@ describe('finops screens', () => {
   })
 
   it('findings tab lists anomalies with severity label and contributors', async () => {
-    mockFetch({ ...routes([]), [`/v1/tenants/${tat}/findings`]: { items: [{ id: 'f1', kind: 'cost_anomaly', severity: 'critical', status: 'open', title: 'NAT Gateway spend 310.00 USD on 10 Sep', detail: { top_resources: [{ resource_id: 'nat-2', delta: '300.00' }] }, first_seen_at: '2026-09-11T03:00:00Z', resolution: null, due_at: '2026-09-18T03:00:00Z', overdue_at: '2026-09-19T00:00:00Z' }] } })
+    mockFetch({ ...routes([]), [`/v1/tenants/${tat}/findings`]: findingsEndpoint([{ id: 'f1', kind: 'cost_anomaly', severity: 'critical', status: 'open', title: 'NAT Gateway spend 310.00 USD on 10 Sep', detail: { top_resources: [{ resource_id: 'nat-2', delta: '300.00' }] }, first_seen_at: '2026-09-11T03:00:00Z', resolution: null, due_at: '2026-09-18T03:00:00Z', overdue_at: '2026-09-19T00:00:00Z' }]) })
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Findings' }))
     expect(await screen.findByText(/Critical · Cost anomaly/)).toBeTruthy()
@@ -824,7 +827,7 @@ describe('client-owned accounts (ADR-0018)', () => {
   it('offers manual steps, not apply, for a recommendation in a client-owned account', async () => {
     mockFetch({
       '/auth/me': member, ...routes,
-      [`/v1/tenants/${tat}/findings`]: { items: [{ id: 'f4', kind: 'rightsizing', severity: 'medium', status: 'open', title: 'Right-size ins-dev', detail: {}, first_seen_at: '2026-10-01T00:00:00Z', resolution: null }] },
+      [`/v1/tenants/${tat}/findings`]: findingsEndpoint([{ id: 'f4', kind: 'rightsizing', severity: 'medium', status: 'open', title: 'Right-size ins-dev', detail: {}, first_seen_at: '2026-10-01T00:00:00Z', resolution: null }]),
       [`/v1/tenants/${tat}/recommendations`]: { items: [{ id: 'r4', finding_id: 'f4', pr_url: null, state: 'open', provider: 'tencent', account_id: '200048351623', environment_id: 'e2',
         resource_id: 'ins-dev', resource_type: 'vm', action: 'resize', current: { instance_type: 'S5.2XLARGE16' }, recommended: { instance_type: 'S5.LARGE8' } }] },
     })

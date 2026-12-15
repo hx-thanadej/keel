@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App'
-import { tat, mockFetch, operator, tenantRoutes } from './support'
+import { tat, findingsEndpoint, mockFetch, operator, releasesEndpoint, tenantRoutes } from './support'
 
 afterEach(() => {
   cleanup()
@@ -21,13 +21,11 @@ describe('Findings', () => {
     mockFetch({
       '/auth/me': operator,
       ...tenantRoutes,
-      [`/v1/tenants/${tat}/findings`]: {
-        items: [
-          finding({ id: 'a', kind: 'landing_zone_drift', title: 'Baseline changed' }),
-          finding({ id: 'b', kind: 'bill_sync_blocked', severity: 'critical', title: 'Bills stopped' }),
-          finding({ id: 'c', kind: 'rightsizing', severity: 'low', title: 'Shrink the node pool', due_at: '2026-11-08T12:00:00Z' }),
-        ],
-      },
+      [`/v1/tenants/${tat}/findings`]: findingsEndpoint([
+        finding({ id: 'a', kind: 'landing_zone_drift', title: 'Baseline changed' }),
+        finding({ id: 'b', kind: 'bill_sync_blocked', severity: 'critical', title: 'Bills stopped' }),
+        finding({ id: 'c', kind: 'rightsizing', severity: 'low', title: 'Shrink the node pool', due_at: '2026-11-08T12:00:00Z' }),
+      ]),
     })
     render(<App />)
     const drift = (await screen.findByText('Baseline changed')).closest('article') as HTMLElement
@@ -39,7 +37,7 @@ describe('Findings', () => {
 
   it('writes dates in one format', async () => {
     open('findings')
-    mockFetch({ '/auth/me': operator, ...tenantRoutes, [`/v1/tenants/${tat}/findings`]: { items: [finding({ due_at: '2026-11-08T12:00:00Z' })] } })
+    mockFetch({ '/auth/me': operator, ...tenantRoutes, [`/v1/tenants/${tat}/findings`]: findingsEndpoint([finding({ due_at: '2026-11-08T12:00:00Z' })]) })
     render(<App />)
     expect(await screen.findByText(/Due 8 Nov 2026$/)).toBeTruthy()
     expect(screen.getByText(/First seen 1 Oct 2026, \d\d:\d\d$/)).toBeTruthy()
@@ -89,7 +87,9 @@ describe('Activity', () => {
     const detail = screen.getAllByText('keel.cloud_connection.tested')[0]
     expect(detail.closest('details')?.hasAttribute('open')).toBe(false)
     expect(screen.queryByText('user:demo@harmonyx.co', { selector: '.what' })).toBeNull()
-    expect(screen.getAllByText(/^15 Oct 2026, \d\d:\d\d$/).length).toBe(4)
+    // one heading for the day, then each row gives only its time
+    expect(screen.getByRole('heading', { name: '15 Oct 2026' })).toBeTruthy()
+    expect(screen.getAllByText(/^\d\d:\d\d$/).length).toBe(4)
   })
 
   it('filters by what happened from a list of plain names, not a typed identifier', async () => {
@@ -126,7 +126,7 @@ describe('Delivery', () => {
     [`/v1/tenants/${tat}/projects`]: { items: [{ id: 'p1', team_id: 't', name: 'TAT CRM', slug: 'tat-crm' }] },
     [`/v1/tenants/${tat}/projects/p1/environments`]: { items: [{ id: 'e1', project_id: 'p1', name: 'Production' }] },
     [`/v1/tenants/${tat}/services`]: { items: [{ id: 's1', project_id: 'p1', slug: 'crm-api', name: 'CRM API', repository: '', template: 'go' }] },
-    [`/v1/tenants/${tat}/releases`]: { items: [{ id: 'r1', service_id: 's1', version: '1.5.0', images: [{ name: 'ccr/tat/crm-api', digest }], created_at: '2026-10-01T00:00:00Z' }] },
+    [`/v1/tenants/${tat}/releases`]: releasesEndpoint([{ id: 'r1', service_id: 's1', version: '1.5.0', images: [{ name: 'ccr/tat/crm-api', digest }], created_at: '2026-10-01T00:00:00Z' }]),
     [`/v1/tenants/${tat}/flows`]: { items: [{ id: 'f1', kind: 'vend_environment_tencent', subject: 'environment/e1/tencent', state: 'failed', error: 'account: quota', created_by: 'u', created_at: '2026-10-01T00:00:00Z' }] },
     [`/v1/tenants/${tat}/releases/r1/preview`]: { allow: false, reasons: ['release is not deployed to dev yet'], needs_approval: false, policy: 'keel-promotion@1' },
   }

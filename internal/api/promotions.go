@@ -3,6 +3,8 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/hx-thanadej/keel/internal/auth"
 	"github.com/hx-thanadej/keel/internal/authz"
@@ -76,11 +78,29 @@ func mountPromotions(mux Mux, a auth.Authenticator, d PromotionDeps) {
 		if svc != "" && !catalog.ValidID(svc) {
 			return errors.Join(catalog.ErrInvalid, errors.New("service must be a uuid"))
 		}
-		out, err := d.Service.Releases(r.Context(), tenant, svc)
+		f := promotion.ReleaseFilter{Service: svc}
+		var err error
+		if f.Limit, f.Offset, err = pageParams(r.URL.Query(), maxPage); err != nil {
+			return err
+		}
+		switch r.URL.Query().Get("latest") {
+		case "":
+		case "service":
+			f.LatestPerService = true
+		default:
+			return errors.Join(catalog.ErrInvalid, errors.New("latest is service"))
+		}
+		out, err := d.Service.Releases(r.Context(), tenant, f)
 		if err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, items(out))
+		writeJSON(w, http.StatusOK, struct {
+			Items     []promotion.Release `json:"items"`
+			Total     int                 `json:"total"`
+			ByService map[string]int      `json:"by_service"`
+			Limit     int                 `json:"limit"`
+			Offset    int                 `json:"offset"`
+		}{out.Items, out.Total, out.ByService, f.Limit, f.Offset})
 		return nil
 	}))
 	mux.Handle("POST /v1/tenants/{tenant}/releases/{release}/promote", authed(a, []string{"tenant", "release"}, func(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -134,11 +154,25 @@ func mountPromotions(mux Mux, a auth.Authenticator, d PromotionDeps) {
 		if rel != "" && !catalog.ValidID(rel) {
 			return errors.Join(catalog.ErrInvalid, errors.New("release must be a uuid"))
 		}
-		out, err := d.Service.List(r.Context(), tenant, rel)
+		f := promotion.PromotionFilter{Release: rel, State: r.URL.Query().Get("state")}
+		if f.State != "" && !slices.Contains(promotion.States, f.State) {
+			return errors.Join(catalog.ErrInvalid, errors.New("state is one of "+strings.Join(promotion.States, ", ")))
+		}
+		var err error
+		if f.Limit, f.Offset, err = pageParams(r.URL.Query(), maxPage); err != nil {
+			return err
+		}
+		out, err := d.Service.Promotions(r.Context(), tenant, f)
 		if err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, items(out))
+		writeJSON(w, http.StatusOK, struct {
+			Items  []promotion.ListedPromotion `json:"items"`
+			Total  int                         `json:"total"`
+			Counts map[string]int              `json:"counts"`
+			Limit  int                         `json:"limit"`
+			Offset int                         `json:"offset"`
+		}{out.Items, out.Total, out.States, f.Limit, f.Offset})
 		return nil
 	}))
 	mux.Handle("POST /v1/tenants/{tenant}/promotions/{promotion}/approve", authed(a, []string{"tenant", "promotion"}, func(w http.ResponseWriter, r *http.Request, p auth.Principal) error {

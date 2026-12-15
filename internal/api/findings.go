@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,6 +38,128 @@ type Finding struct {
 
 const findingCols = `id::text, kind, severity, status, title, detail, project_id::text, environment_id::text, owner_team_id::text, first_seen_at, last_seen_at, resolved_at, resolution, due_at, overdue_at`
 
+var (
+	findingSeverities = []string{"critical", "high", "medium", "low"}
+	findingSorts      = []string{"", "urgent", "severity", "age", "due"}
+)
+
+// findingQuery is the validated query string of the Findings inbox.
+type findingQuery struct {
+	status, kind, owner, severity, sort string
+	overdue                             bool
+	limit, offset                       int
+}
+
+func parseFindingQuery(q url.Values) (findingQuery, error) {
+	fq := findingQuery{status: q.Get("status"), kind: q.Get("kind"), owner: q.Get("owner"), severity: q.Get("severity"), sort: q.Get("sort"),
+		overdue: q.Get("overdue") == "true", limit: maxPage}
+	if fq.status == "" {
+		fq.status = "open"
+	}
+	if fq.status != "open" && fq.status != "resolved" && fq.status != "all" {
+		return fq, errors.Join(catalog.ErrInvalid, errors.New("status is open, resolved or all"))
+	}
+	if fq.owner != "" && !catalog.ValidID(fq.owner) {
+		return fq, errors.Join(catalog.ErrInvalid, errors.New("owner must be a team uuid"))
+	}
+	if fq.severity != "" && !slices.Contains(findingSeverities, fq.severity) {
+		return fq, errors.Join(catalog.ErrInvalid, errors.New("severity is critical, high, medium or low"))
+	}
+	if !slices.Contains(findingSorts, fq.sort) {
+		return fq, errors.Join(catalog.ErrInvalid, errors.New("sort is urgent, severity, age or due"))
+	}
+	var err error
+	if fq.limit, fq.offset, err = pageParams(q, maxPage); err != nil {
+		return fq, err
+	}
+	return fq, nil
+}
+
+// findingCounts says how many Findings each choice would show. Each count ignores its own filter and obeys the
+// others, so the severity counts add up to what the kind, status and overdue filters leave, and picking a
+// severity never changes the numbers next to it.
+type findingCounts struct {
+	Severity map[string]int `json:"severity"`
+	Kind     map[string]int `json:"kind"`
+	Status   map[string]int `json:"status"`
+}
+
+// findingPage is one page of the inbox with the true size of the whole: Total is every Finding that passes the
+// filters, however many fit in Items.
+type findingPage struct {
+	Items  []Finding     `json:"items"`
+	Total  int           `json:"total"`
+	Limit  int           `json:"limit"`
+	Offset int           `json:"offset"`
+	Counts findingCounts `json:"counts"`
+}
+
+// Parameters: $1 status ('all' for any), $2 kind, $3 owner team, $4 overdue only, $5 the service clock, $6 severity.
+const findingWhere = `($1 = 'all' OR status = $1) AND ($2 = '' OR kind = $2) AND ($3 = '' OR owner_team_id::text = $3)
+	AND (NOT $4 OR (status = 'open' AND due_at < $5)) AND ($6 = '' OR severity = $6)`
+
+const (
+	byUrgency  = `(status = 'open' AND due_at < $5) DESC, array_position(ARRAY['critical','high','medium','low'], severity), due_at NULLS LAST, last_seen_at DESC`
+	bySeverity = `array_position(ARRAY['critical','high','medium','low'], severity), (status = 'open' AND due_at < $5) DESC, due_at NULLS LAST, last_seen_at DESC`
+)
+
+// findingOrder always ends in the id, so the order is total: a page never repeats or skips a Finding.
+var findingOrder = map[string]string{
+	"":         byUrgency + ", id",
+	"urgent":   byUrgency + ", id",
+	"severity": bySeverity + ", id",
+	"age":      "first_seen_at, " + byUrgency + ", id",
+	"due":      "due_at NULLS LAST, " + byUrgency + ", id",
+}
+
+func queryFindings(ctx context.Context, tx pgx.Tx, fq findingQuery, now time.Time) (findingPage, error) {
+	page := findingPage{Limit: fq.limit, Offset: fq.offset, Counts: findingCounts{
+		Severity: map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0}, Kind: map[string]int{}, Status: map[string]int{"open": 0, "resolved": 0}}}
+	rows, err := tx.Query(ctx, `SELECT `+findingCols+` FROM findings WHERE `+findingWhere+` ORDER BY `+findingOrder[fq.sort]+` LIMIT $7 OFFSET $8`,
+		fq.status, fq.kind, fq.owner, fq.overdue, now, fq.severity, fq.limit, fq.offset)
+	if err != nil {
+		return page, err
+	}
+	if page.Items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Finding]); err != nil {
+		return page, err
+	}
+	if page.Items == nil {
+		page.Items = []Finding{}
+	}
+	// One count per facet, each with its own filter switched off.
+	facet := func(column string, into map[string]int, status, kind, severity string) error {
+		rows, err := tx.Query(ctx, `SELECT `+column+`, count(*) FROM findings WHERE `+findingWhere+` GROUP BY 1`, status, kind, fq.owner, fq.overdue, now, severity)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var key string
+			var n int
+			if err := rows.Scan(&key, &n); err != nil {
+				return err
+			}
+			into[key] = n
+		}
+		return rows.Err()
+	}
+	if err := facet("severity", page.Counts.Severity, fq.status, fq.kind, ""); err != nil {
+		return page, err
+	}
+	if err := facet("kind", page.Counts.Kind, fq.status, "", fq.severity); err != nil {
+		return page, err
+	}
+	if err := facet("status", page.Counts.Status, "all", fq.kind, fq.severity); err != nil {
+		return page, err
+	}
+	for sev, n := range page.Counts.Severity {
+		if fq.severity == "" || fq.severity == sev {
+			page.Total += n
+		}
+	}
+	return page, nil
+}
+
 func mountFindings(mux Mux, a auth.Authenticator, c *catalog.Service, az catalog.Authorizer) {
 	allow := func(r *http.Request, p auth.Principal, action, tenant string) error {
 		d, err := az.Decide(r.Context(), authz.Request{Principal: p, Action: action, Resource: authz.Resource{Type: "finding", TenantID: tenant}})
@@ -51,36 +176,19 @@ func mountFindings(mux Mux, a auth.Authenticator, c *catalog.Service, az catalog
 		if err := allow(r, p, "finding.read", tenant); err != nil {
 			return err
 		}
-		status := r.URL.Query().Get("status")
-		if status == "" {
-			status = "open"
+		fq, err := parseFindingQuery(r.URL.Query())
+		if err != nil {
+			return err
 		}
-		if status != "open" && status != "resolved" && status != "all" {
-			return errors.Join(catalog.ErrInvalid, errors.New("status is open, resolved or all"))
-		}
-		q := r.URL.Query()
-		owner := q.Get("owner")
-		if owner != "" && !catalog.ValidID(owner) {
-			return errors.Join(catalog.ErrInvalid, errors.New("owner must be a team uuid"))
-		}
-		overdue := q.Get("overdue") == "true"
-		var out []Finding
-		err := c.Store().InTenant(r.Context(), tenant, func(tx pgx.Tx) error {
-			rows, err := tx.Query(r.Context(), `SELECT `+findingCols+` FROM findings
-				WHERE ($1 = 'all' OR status = $1) AND ($2 = '' OR kind = $2) AND ($3 = '' OR owner_team_id::text = $3)
-				  AND (NOT $4 OR (status = 'open' AND due_at < $5))
-				ORDER BY (status = 'open' AND due_at < $5) DESC, array_position(ARRAY['critical','high','medium','low'], severity), due_at NULLS LAST, last_seen_at DESC LIMIT 200`,
-				status, q.Get("kind"), owner, overdue, c.Now())
-			if err != nil {
-				return err
-			}
-			out, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Finding])
+		var page findingPage
+		err = c.Store().InTenant(r.Context(), tenant, func(tx pgx.Tx) error {
+			page, err = queryFindings(r.Context(), tx, fq, c.Now())
 			return err
 		})
 		if err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, items(out))
+		writeJSON(w, http.StatusOK, page)
 		return nil
 	}))
 	mux.Handle("GET /v1/tenants/{tenant}/findings/{finding}", authed(a, []string{"tenant", "finding"}, func(w http.ResponseWriter, r *http.Request, p auth.Principal) error {

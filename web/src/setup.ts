@@ -104,7 +104,7 @@ export async function loadFacts(tenantId: string, withConnections: boolean): Pro
     check(billSync.list(tenantId)),
     check(finops.budgets(tenantId)),
     check(accessApi.roles(tenantId)),
-    check(delivery.releases(tenantId)),
+    check(delivery.releases(tenantId, { limit: 1 }).then((page) => page.items)),
   ])
   return { connections: conns, accounts, discovered, projects, bill, budgets, roles, releases }
 }
