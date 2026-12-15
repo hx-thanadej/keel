@@ -270,13 +270,19 @@ export type Savings = {
   applied: string
   realised: string
   regressions: number
+  /** Currencies with no exchange rate yet; their advice is left out of the totals. */
+  unconverted: string[]
   items: {
     id: string
     resource_id: string
     action: string
     project_id: string | null
+    /** In `currency`: the tenant's currency when converted, the advice's own when no rate exists. */
     recommended: string
     realised: string | null
+    currency: string
+    /** The currency the advice was computed in, when it was converted. */
+    converted_from: string | null
     method: 'measured' | 'estimated' | null
     regression: string | null
     applied_at: string

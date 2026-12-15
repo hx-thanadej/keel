@@ -64,6 +64,7 @@ type Savings struct {
 	Realised    string                  `json:"realised_monthly"`
 	Applied     string                  `json:"applied_monthly"`
 	Regressions int                     `json:"regressions"`
+	Unconverted []string                `json:"unconverted"` // currencies with no exchange rate, left out of the totals
 	Top         []rightsize.SavingsItem `json:"top"`
 }
 
@@ -262,7 +263,7 @@ func (s Service) generate(ctx context.Context, tenant string, period time.Time, 
 	if err != nil {
 		return r, false, err
 	}
-	r.Savings = Savings{Currency: sv.Currency, Realised: sv.Realised, Applied: sv.Applied, Regressions: sv.Regressions}
+	r.Savings = Savings{Currency: sv.Currency, Realised: sv.Realised, Applied: sv.Applied, Regressions: sv.Regressions, Unconverted: sv.Unconverted}
 	for _, it := range sv.Items {
 		if it.Realised != nil && it.AppliedAt.Before(to) {
 			r.Savings.Top = append(r.Savings.Top, it)

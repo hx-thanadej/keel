@@ -1,7 +1,7 @@
 /**
  * Every date, time, number and amount the portal shows is formatted here, in one locale and one shape,
  * so the same moment or sum never reads two ways. Nothing else in `src` may call `toLocale*` or `Intl`
- * (the `adhoc.test.ts` guard fails if it does).
+ * (`pnpm run lint` fails if it does; the rules are in `.oxlintrc.json`).
  *
  * The text is assembled here from fixed tables and from the digits `Intl` hands back, never from its
  * wording, so it reads the same on every Node and browser whatever ICU/CLDR revision they ship
@@ -49,6 +49,15 @@ const clock = (w: Wall) => `${two(w.hour)}:${two(w.minute)}`
 
 /** "8 Nov 2026". Text that is not a date comes back as it was. */
 export const date = (iso: string, { timeZone }: Zone = {}) => (valid(iso) ? day(wall(iso, timeZone)) : iso)
+
+/** "31 Dec 2026" for a calendar day typed as "2026-12-31". It names the same day in every zone, never the one before. */
+export const calendarDay = (ymd: string) => date(ymd, { timeZone: 'UTC' })
+
+/** The instant, as ISO text, at which the reader's own calendar day "2026-12-31" begins, for a server filter. */
+export function startOfLocalDay(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(y, m - 1, d).toISOString()
+}
 
 /** "15 Oct 2026, 18:19" in the reader's time zone, or in UTC with the suffix when a deadline must read the same for everyone. */
 export function dateTime(iso: string, opts: Zone & { utc?: boolean } = {}): string {

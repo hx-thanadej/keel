@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, finops, type Project, type Savings } from './api'
-import { date, money } from './fmt'
+import { date, list, money } from './fmt'
 
 /** Savings recommended → accepted → applied → realised, for the Tenant or one Project (#75). */
 export function SavingsView({ tenantId }: { tenantId: string }) {
@@ -45,6 +45,12 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
           </select>
         </label>
       </div>
+      <p className="muted">Totals are in {c}, converted at today’s exchange rate.</p>
+      {data.unconverted.length > 0 && (
+        <p className="notice">
+          Advice in {list(data.unconverted)} has no exchange rate to {c} yet, so it is not in these totals.
+        </p>
+      )}
       <div className="tiles">
         <div className="tile">
           <div className="label">Open advice</div>
@@ -75,8 +81,10 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
         <article key={i.id} className="card finding">
           <strong>{i.resource_id}</strong>
           <span className="meta">
-            Applied {date(i.applied_at)} · recommended {money(i.recommended, c)}/month ·{' '}
-            {i.realised === null ? 'waiting for 7 days of data' : `realised ${money(i.realised, c)}/month (${i.method})`}
+            Applied {date(i.applied_at)} · recommended {money(i.recommended, i.currency)}/month ·{' '}
+            {i.realised === null ? 'waiting for 7 days of data' : `realised ${money(i.realised, i.currency)}/month (${i.method})`}
+            {i.converted_from && ` · converted from ${i.converted_from}`}
+            {i.currency !== c && ` · no exchange rate to ${c} yet`}
           </span>
           {i.regression && (
             <span className="status serious">

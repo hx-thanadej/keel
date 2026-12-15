@@ -1,0 +1,45 @@
+// Every line ends `// caught` (oxlint must report it) or `// allowed` (it must stay silent).
+// Linted by lintguard.test.ts as a .ts file outside src/, so the src-only exemptions do not apply.
+declare const n: number
+declare const d: Date | undefined
+declare const ask: { confirmLabel: string }
+
+export const direct1 = () => window.prompt('why') // caught
+export const direct2 = () => prompt('why') // caught
+export const direct3 = () => confirm('sure') // caught
+export const direct4 = () => alert('x') // caught
+export const global1 = () => globalThis.alert('x') // caught
+export const global2 = () => self.confirm('x') // caught
+export const global3 = () => top?.prompt('x') // caught
+export const global4 = () => window.parent.prompt('x') // caught
+export const alias1 = window.prompt // caught
+export const alias2 = globalThis.confirm // caught
+export const alias3 = () => (0, window.prompt)('x') // caught
+export const alias4 = window.confirm.bind(window) // caught
+export const alias5 = window.prompt.call(window, 'x') // caught
+export const optional1 = () => window?.prompt('why') // caught
+export const optional2 = () => window.prompt?.('why') // caught
+export const optional3 = () => globalThis?.confirm?.('why') // caught
+export const computed1 = () => window['prompt']('why') // caught
+export const computed2 = () => globalThis['alert']('x') // caught
+const { prompt: destructured1 } = window // caught
+const { confirm: destructured2 } = globalThis // caught
+const { alert: destructured3, ...rest } = self // caught
+export const destructured = [destructured1, destructured2, destructured3, rest]
+export const locale1 = n.toLocaleString('en-GB') // caught
+export const locale2 = d?.toLocaleDateString() // caught
+export const locale3 = d?.toLocaleTimeString('en-GB') // caught
+export const locale4 = n['toLocaleString']() // caught
+export const locale5 = n.toLocaleString.bind(n) // caught
+export const locale6 = 'ß'.toLocaleUpperCase() // caught
+export const intl1 = new Intl.NumberFormat('en-GB') // caught
+export const intl2 = globalThis.Intl.DateTimeFormat // caught
+export const intl3 = window.Intl // caught
+export const intl4 = Intl['NumberFormat'] // caught
+const { NumberFormat } = Intl // caught
+const I = Intl // caught
+export const intl = [NumberFormat, I]
+export const fine1 = () => window.location.hash // allowed
+export const fine2 = ask.confirmLabel // allowed
+export const fine3 = () => ({ role: 'alert', onConfirm: () => 1 }) // allowed
+export const fine4 = String(n) // allowed

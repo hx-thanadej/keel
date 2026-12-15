@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react'
 import { Field } from './Field'
+import { focusLanding, landingNear, watchRemoval } from './landing'
 
 export const REASON_MIN = 10
 
@@ -35,6 +36,7 @@ export function ConfirmDialog({ ask, opener, onClose }: { ask: Ask; opener: HTML
   const cancel = useRef<HTMLButtonElement>(null)
   const confirm = useRef<HTMLButtonElement>(null)
   const id = useId()
+  const [landing] = useState(() => landingNear(opener))
   const [text, setText] = useState('')
   const [left, setLeft] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -52,11 +54,11 @@ export function ConfirmDialog({ ask, opener, onClose }: { ask: Ask; opener: HTML
     return () => {
       if (typeof d.close === 'function' && d.open) d.close()
       else d.removeAttribute('open')
-      // The control that opened the dialog may be gone (a resolved finding leaves its list); the page is the next best place.
+      // The control that opened the dialog may be gone (a resolved finding leaves its list); the list is the next best place.
       if (opener?.isConnected) opener.focus()
-      else document.querySelector<HTMLElement>('main')?.focus()
+      else focusLanding(landing)
     }
-  }, [ask, opener])
+  }, [ask, opener, landing])
 
   const keys = (e: KeyboardEvent<HTMLDialogElement>) => {
     if (e.key === 'Escape') {
@@ -96,6 +98,7 @@ export function ConfirmDialog({ ask, opener, onClose }: { ask: Ask; opener: HTML
     setFailure(undefined)
     try {
       await ask.run(text.trim())
+      watchRemoval(opener, landing) // the list reloads after this, and may drop the card the person acted on
       onClose()
     } catch (err) {
       setFailure(err instanceof Error ? err.message : String(err))

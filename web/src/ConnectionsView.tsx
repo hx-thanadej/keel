@@ -166,7 +166,7 @@ function ConnectionCard({
   )
 }
 
-/** The two key fields. They clear on submit so the key does not linger in the page. */
+/** The two key fields. They keep what was typed until the form closes, so cancelling the confirmation loses nothing. */
 function KeyFields({ label, submit, onSubmit }: { label: string; submit: string; onSubmit: (k: ConnectionKeys) => void }) {
   const [id, setId] = useState('')
   const [key, setKey] = useState('')
@@ -180,8 +180,6 @@ function KeyFields({ label, submit, onSubmit }: { label: string; submit: string;
         e.preventDefault()
         if (!errors.attempt(problem, e)) return
         onSubmit({ secret_id: id.trim(), secret_key: key.trim() })
-        setId('')
-        setKey('')
       }}
     >
       <Field label={`${label}SecretId`} help="The access key ID from the CAM user, starting AKID." error={errors.shows('id') ? problem.id : null}>

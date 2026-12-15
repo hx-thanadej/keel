@@ -104,3 +104,122 @@ func TestEstimatedForKubernetesAndRegressionFlagged(t *testing.T) {
 		t.Fatalf("realised %s %s regression %q", realised, method, regression)
 	}
 }
+
+// currencyWorld: TAT reports in cur; the ECB rates make 1 USD = 35 THB.
+// There is no CNY rate, so a CNY recommendation cannot be converted.
+func currencyWorld(t *testing.T, cur string) world {
+	t.Helper()
+	w := setup(t)
+	ctx := context.Background()
+	must(t, w.s.InTenant(ctx, w.home, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO fx_rates (tenant_id, day, currency, per_eur) VALUES ($1, '2026-01-01', 'USD', 1.10), ($1, '2026-01-01', 'THB', 38.50)`, w.home)
+		return err
+	}))
+	must(t, w.s.InTenant(ctx, w.tat, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE tenants SET currency = $2 WHERE id = $1`, w.tat, cur)
+		return err
+	}))
+	return w
+}
+
+// recommend files advice for resource in currency and takes it to state
+// (open, accepted or applied). Applied advice has its realised figure
+// settled by the tracker, which keeps the recommended figure for a workload
+// with no cost line of its own.
+func recommend(t *testing.T, w world, resource, currency, savings, state string) string {
+	t.Helper()
+	ctx := context.Background()
+	svc := rightsize.Service{Store: w.s, Now: at(day(9))}
+	r, _, err := svc.Upsert(ctx, w.tat, rightsize.Recommendation{Source: "engine:k8s", Provider: "k8s", ResourceID: resource, ResourceType: "k8s_workload", ProjectID: &w.project, EnvironmentID: &w.prod,
+		Action: "resize_requests", Recommended: map[string]any{"cpu": "410m"}, MonthlySavings: savings, Currency: currency, Confidence: 0.9})
+	must(t, err)
+	switch state {
+	case "accepted":
+		_, err = svc.Accept(ctx, w.tat, r.ID, by)
+	case "applied":
+		err = svc.MarkApplied(ctx, w.tat, r.ID, "merged", "https://github.com/hx/x/pull/1", by)
+	}
+	must(t, err)
+	return r.ID
+}
+
+func summary(t *testing.T, w world) rightsize.Summary {
+	t.Helper()
+	ctx := context.Background()
+	tr := rightsize.Tracker{Service: rightsize.Service{Store: w.s, Now: at(day(9))}, Now: at(day(23))}
+	_, err := tr.Run(ctx)
+	must(t, err)
+	sum, err := tr.Summary(ctx, w.tat, "")
+	must(t, err)
+	return sum
+}
+
+func item(t *testing.T, sum rightsize.Summary, id string) rightsize.SavingsItem {
+	t.Helper()
+	for _, i := range sum.Items {
+		if i.ID == id {
+			return i
+		}
+	}
+	t.Fatalf("no item %s in %+v", id, sum.Items)
+	return rightsize.SavingsItem{}
+}
+
+func TestSavingsInATenantCurrencyConvertsAThaiBahtRecommendation(t *testing.T) {
+	w := currencyWorld(t, "USD")
+	recommend(t, w, "tke/ns/a/app", "THB", "3850.00", "open")
+	recommend(t, w, "tke/ns/b/app", "USD", "100.00", "open")
+	recommend(t, w, "tke/ns/c/app", "THB", "385.00", "accepted")
+	baht := recommend(t, w, "tke/ns/d/app", "THB", "9850.00", "applied")
+	dollars := recommend(t, w, "tke/ns/e/app", "USD", "40.00", "applied")
+	sum := summary(t, w)
+	// 9,850 THB at 35 THB per USD is 281.43 USD; it is never reported as 9,850 USD.
+	if sum.Currency != "USD" || sum.Open != "210.00" || sum.Accepted != "11.00" || sum.Applied != "321.43" || sum.Realised != "321.43" || len(sum.Unconverted) != 0 {
+		t.Fatalf("totals %+v", sum)
+	}
+	i := item(t, sum, baht)
+	if i.Currency != "USD" || i.Recommended != "281.43" || i.Realised == nil || *i.Realised != "281.43" || i.ConvertedFrom == nil || *i.ConvertedFrom != "THB" {
+		t.Fatalf("baht item %+v", i)
+	}
+	i = item(t, sum, dollars)
+	if i.Currency != "USD" || i.Recommended != "40.00" || i.ConvertedFrom != nil {
+		t.Fatalf("dollar item %+v", i)
+	}
+}
+
+func TestSavingsInABahtTenantConvertsADollarRecommendation(t *testing.T) {
+	w := currencyWorld(t, "THB")
+	dollars := recommend(t, w, "tke/ns/a/app", "USD", "100.00", "applied")
+	baht := recommend(t, w, "tke/ns/b/app", "THB", "3150.00", "applied")
+	sum := summary(t, w)
+	if sum.Currency != "THB" || sum.Applied != "6650.00" || sum.Realised != "6650.00" {
+		t.Fatalf("totals %+v", sum)
+	}
+	i := item(t, sum, dollars)
+	if i.Currency != "THB" || i.Recommended != "3500.00" || i.Realised == nil || *i.Realised != "3500.00" || i.ConvertedFrom == nil || *i.ConvertedFrom != "USD" {
+		t.Fatalf("dollar item %+v", i)
+	}
+	i = item(t, sum, baht)
+	if i.Currency != "THB" || i.Recommended != "3150.00" || i.ConvertedFrom != nil {
+		t.Fatalf("baht item %+v", i)
+	}
+}
+
+func TestSavingsWithoutARateStayInTheirOwnCurrencyAndLeaveTheTotals(t *testing.T) {
+	w := currencyWorld(t, "USD")
+	recommend(t, w, "tke/ns/a/app", "CNY", "700.00", "open")
+	yuan := recommend(t, w, "tke/ns/b/app", "CNY", "500.00", "applied")
+	baht := recommend(t, w, "tke/ns/c/app", "THB", "3500.00", "applied")
+	sum := summary(t, w)
+	// Only the convertible advice is totalled; the CNY advice is named, not guessed at.
+	if sum.Currency != "USD" || sum.Open != "0.00" || sum.Applied != "100.00" || sum.Realised != "100.00" || len(sum.Unconverted) != 1 || sum.Unconverted[0] != "CNY" {
+		t.Fatalf("totals %+v", sum)
+	}
+	i := item(t, sum, yuan)
+	if i.Currency != "CNY" || i.Recommended != "500.00" || i.Realised == nil || *i.Realised != "500.00" || i.ConvertedFrom != nil {
+		t.Fatalf("yuan item %+v", i)
+	}
+	if i := item(t, sum, baht); i.Currency != "USD" || i.Recommended != "100.00" {
+		t.Fatalf("baht item %+v", i)
+	}
+}
