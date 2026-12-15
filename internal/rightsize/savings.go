@@ -182,20 +182,27 @@ func flagRegression(ctx context.Context, tx pgx.Tx, tenant string, a applied, wh
 	return record(ctx, tx, tenant, a.id, "keel.recommendation.regression", "FlagRegression", activity.Update, keelActor, why)
 }
 
-// SavingsItem is one applied recommendation in a summary.
+// SavingsItem is one applied recommendation in a summary. Recommended and
+// Realised are in Currency: the Tenant's currency when the recommendation was
+// converted (ConvertedFrom names the currency it was computed in), or its own
+// currency when no exchange rate exists yet. They are never relabelled.
 type SavingsItem struct {
-	ID          string    `json:"id"`
-	ResourceID  string    `json:"resource_id"`
-	Action      string    `json:"action"`
-	ProjectID   *string   `json:"project_id"`
-	Recommended string    `json:"recommended"`
-	Realised    *string   `json:"realised"`
-	Method      *string   `json:"method"`
-	Regression  *string   `json:"regression"`
-	AppliedAt   time.Time `json:"applied_at"`
+	ID            string    `json:"id"`
+	ResourceID    string    `json:"resource_id"`
+	Action        string    `json:"action"`
+	ProjectID     *string   `json:"project_id"`
+	Recommended   string    `json:"recommended"`
+	Realised      *string   `json:"realised"`
+	Currency      string    `json:"currency"`
+	ConvertedFrom *string   `json:"converted_from"`
+	Method        *string   `json:"method"`
+	Regression    *string   `json:"regression"`
+	AppliedAt     time.Time `json:"applied_at"`
 }
 
-// Summary is monthly savings at each stage, in the Tenant's currency.
+// Summary is monthly savings at each stage, in the Tenant's currency. Advice
+// in a currency with no exchange rate is left out of the totals and its
+// currencies are listed in Unconverted.
 type Summary struct {
 	Currency    string        `json:"currency"`
 	Open        string        `json:"open"`
@@ -203,10 +210,13 @@ type Summary struct {
 	Applied     string        `json:"applied"`
 	Realised    string        `json:"realised"`
 	Regressions int           `json:"regressions"`
+	Unconverted []string      `json:"unconverted"`
 	Items       []SavingsItem `json:"items"`
 }
 
-// Summary totals one Tenant, or one Project when project is set.
+// Summary totals one Tenant, or one Project when project is set. Every amount
+// is converted with fx_convert at today's rate, the same one the cost code
+// uses, so the totals and the item lines agree.
 func (t Tracker) Summary(ctx context.Context, tenant, project string) (Summary, error) {
 	var s Summary
 	err := t.Service.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
@@ -218,18 +228,25 @@ func (t Tracker) Summary(ctx context.Context, tenant, project string) (Summary, 
 			       coalesce(sum(fx_convert(monthly_savings, currency, $2, current_date)) FILTER (WHERE state = 'accepted'), 0)::numeric(18,2)::text,
 			       coalesce(sum(fx_convert(monthly_savings, currency, $2, current_date)) FILTER (WHERE state = 'applied'), 0)::numeric(18,2)::text,
 			       coalesce(sum(fx_convert(realised_savings, currency, $2, current_date)) FILTER (WHERE state = 'applied'), 0)::numeric(18,2)::text,
-			       count(*) FILTER (WHERE state = 'applied' AND regression IS NOT NULL)
-			FROM recommendations WHERE ($1 = '' OR project_id::text = $1)`, project, s.Currency).Scan(&s.Open, &s.Accepted, &s.Applied, &s.Realised, &s.Regressions); err != nil {
+			       count(*) FILTER (WHERE state = 'applied' AND regression IS NOT NULL),
+			       coalesce(array_agg(DISTINCT currency ORDER BY currency) FILTER (WHERE state IN ('open', 'accepted', 'applied') AND fx_convert(monthly_savings, currency, $2, current_date) IS NULL), '{}')
+			FROM recommendations WHERE ($1 = '' OR project_id::text = $1)`, project, s.Currency).Scan(&s.Open, &s.Accepted, &s.Applied, &s.Realised, &s.Regressions, &s.Unconverted); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id::text, resource_id, action, project_id::text, monthly_savings::text, realised_savings::text, realised_method, regression, applied_at
-			FROM recommendations WHERE state = 'applied' AND applied_at IS NOT NULL AND ($1 = '' OR project_id::text = $1) ORDER BY applied_at DESC LIMIT 200`, project)
+		rows, err := tx.Query(ctx, `SELECT r.id::text, r.resource_id, r.action, r.project_id::text,
+				coalesce(round(f.advice, 2), r.monthly_savings)::text, coalesce(round(f.realised, 2), r.realised_savings)::text,
+				CASE WHEN f.advice IS NULL THEN r.currency ELSE $2::text END,
+				CASE WHEN f.advice IS NOT NULL AND r.currency <> $2 THEN r.currency END,
+				r.realised_method, r.regression, r.applied_at
+			FROM recommendations r,
+			     LATERAL (SELECT fx_convert(r.monthly_savings, r.currency, $2, current_date) AS advice, fx_convert(r.realised_savings, r.currency, $2, current_date) AS realised) f
+			WHERE r.state = 'applied' AND r.applied_at IS NOT NULL AND ($1 = '' OR r.project_id::text = $1) ORDER BY r.applied_at DESC LIMIT 200`, project, s.Currency)
 		if err != nil {
 			return err
 		}
 		s.Items, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (SavingsItem, error) {
 			var i SavingsItem
-			err := r.Scan(&i.ID, &i.ResourceID, &i.Action, &i.ProjectID, &i.Recommended, &i.Realised, &i.Method, &i.Regression, &i.AppliedAt)
+			err := r.Scan(&i.ID, &i.ResourceID, &i.Action, &i.ProjectID, &i.Recommended, &i.Realised, &i.Currency, &i.ConvertedFrom, &i.Method, &i.Regression, &i.AppliedAt)
 			return i, err
 		})
 		return err
