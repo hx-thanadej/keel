@@ -1,4 +1,5 @@
 import { useRef, type ReactNode, type Ref } from 'react'
+import { list, number } from './fmt'
 import type { PageInfo } from './listQuery'
 
 /** "Showing 21–40 of 187" with Previous and Next. Nothing at all while everything fits on one page. */
@@ -23,7 +24,7 @@ export function Pager({ page, noun, onPage }: { page: PageInfo; noun: string; on
       </button>
       <span>
         <span>
-          Showing {page.from.toLocaleString('en-GB')}–{page.to.toLocaleString('en-GB')} of {page.total.toLocaleString('en-GB')}
+          Showing {number(page.from)}–{number(page.to)} of {number(page.total)}
         </span>
         <span className="muted"> · </span>
         <span>
@@ -57,7 +58,7 @@ export function NoMatches({ lead, filters, detail, onClear }: { lead: string; fi
     <div className="no-matches">
       <p>
         {lead}
-        {filters.length > 0 && ` ${new Intl.ListFormat('en-GB').format(filters)}.`}
+        {filters.length > 0 && ` ${list(filters)}.`}
       </p>
       {detail && <p className="meta">{detail}</p>}
       <button type="button" className="secondary" onClick={onClear}>

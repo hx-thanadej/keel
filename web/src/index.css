@@ -8,6 +8,8 @@
   --accent-text: #ffffff;
   --danger: #b3261e;
   --danger-bg: #fdecea;
+  --danger-solid: #b3261e;
+  --danger-solid-text: #ffffff;
   /* Chart roles (dataviz reference palette; series-1 validated on these surfaces). */
   --series-1: #2a78d6;
   --series-1-wash: rgba(42, 120, 214, 0.10);
@@ -35,6 +37,8 @@
     --accent-text: #0b1a24;
     --danger: #f2b8b5;
     --danger-bg: #3a1d1b;
+    --danger-solid: #f2b8b5;
+    --danger-solid-text: #3a1d1b;
     --series-1: #3987e5;
     --series-1-wash: rgba(57, 135, 229, 0.14);
     --ink-muted: #898781;
@@ -309,3 +313,36 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
   .pager > span { order: -1; flex-basis: 100%; text-align: center; }
   .pager button.secondary, .chip, .older summary { min-height: 44px; }
 }
+
+/* Forms: a visible label, help under it, and the message in plain words. One shape for every form. */
+form.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 12px 16px; align-items: start; }
+form.form > h2, form.form > h3, form.form > .actions, form.form > [role='status'], form.form > [role='alert'], form.form > .help { grid-column: 1 / -1; }
+form.form > h3 { margin: 0; font-size: 1em; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field > label { font-weight: 600; font-size: 0.9em; }
+.field > label .muted { font-weight: 400; }
+.field select, .field textarea { width: 100%; max-width: none; margin-top: 0; }
+textarea { font: inherit; width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); resize: vertical; }
+.help { margin: 0; font-size: 0.85em; color: var(--muted); }
+.field-error { margin: 0; font-size: 0.85em; color: var(--danger); font-weight: 600; }
+.field-error::before { content: '✕ '; }
+.field.invalid input, .field.invalid select, .field.invalid textarea { border-color: var(--danger); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-start; }
+.notice.ok { color: var(--good-text); background: transparent; padding: 4px 0; font-weight: 600; }
+[role='status']:empty { display: none; }
+.notice.error[role='alert'] { padding: 10px 12px; }
+
+/* Buttons that cannot be taken back. A danger button is filled, a danger outline sits in a row of other actions. */
+button.danger { padding: 7px 12px; border: 0; border-radius: 6px; background: var(--danger-solid); color: var(--danger-solid-text); }
+button.danger-outline { padding: 6px 12px; margin-top: 12px; border: 1px solid var(--danger); border-radius: 6px; background: var(--surface); color: var(--danger); }
+.finding .toolbar button.danger-outline, .toolbar button.danger-outline, .toolbar button.secondary { margin-top: 0; }
+button.danger:focus-visible, button.danger-outline:focus-visible, button.primary:focus-visible, button.secondary:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The one dialog. A native <dialog> shows in the top layer with its own backdrop; the rules below only shape the box. */
+dialog.confirm { width: min(32rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; padding: 18px 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
+dialog.confirm::backdrop { background: rgba(0, 0, 0, 0.5); }
+dialog.confirm h2 { font-size: 1.15rem; margin: 0 0 8px; }
+dialog.confirm > div > p { margin: 0 0 14px; }
+dialog.confirm .toolbar { justify-content: flex-end; margin: 14px 0 0; }
+dialog.confirm .toolbar button.secondary { margin-top: 0; }
+dialog.confirm .notice.error { margin-top: 12px; }

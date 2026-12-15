@@ -399,14 +399,6 @@ export const accessApi = {
   teams: (t: string) => list<Team>(`/v1/tenants/${t}/teams`),
 }
 
-/** Money for display: grouped, two decimals, currency code after. */
-export function fmtMoney(v: string | number | null | undefined, currency?: string): string {
-  if (v === null || v === undefined || v === '') return '—'
-  const n = typeof v === 'number' ? v : Number(v)
-  const s = n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return currency ? `${s} ${currency}` : s
-}
-
 /** Window [from, to) for a period containing date (YYYY-MM-DD). */
 export function windowFor(period: Period, date: string): { from: string; to: string } {
   const d = new Date(date + 'T00:00:00Z')

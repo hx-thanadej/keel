@@ -252,12 +252,12 @@ describe('finops screens', () => {
       [`/v1/tenants/${tat}/exceptions/x1/approve`]: { id: 'x1', state: 'approved' },
       [`/v1/tenants/${tat}/vex`]: { items: [] },
     })
-    vi.stubGlobal('prompt', () => 'internal only')
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Security' }))
     expect(await screen.findByText(/VSA failed: trigger/)).toBeTruthy()
     expect(screen.getByText(/triggered by pull_request_target/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Approve exception' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Approve exception' }))
     expect(calls).toContain(`/v1/tenants/${tat}/exceptions/x1/approve`)
     expect((screen.getByLabelText('Justification') as HTMLSelectElement).required).toBe(true)
   })
@@ -541,7 +541,7 @@ describe('finops screens', () => {
     const card = (await screen.findByText('SQL injection in crm-api')).closest('article') as HTMLElement
     await waitFor(() => expect(document.activeElement).toBe(card))
     expect(card.id).toBe('finding-v2')
-    expect(screen.getByRole('status').textContent).toMatch(/Showing the finding you linked to first/)
+    expect(screen.getByText(/Showing the finding you linked to first/).getAttribute('role')).toBe('status')
     expect(calls).toContain(`/v1/tenants/${tat}/findings/v2`)
   })
 
@@ -677,7 +677,7 @@ describe('finops screens', () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Findings' }))
     expect(await screen.findByText(/Critical · Cost anomaly/)).toBeTruthy()
-    expect(screen.getByText(/Overdue since 18 Sept 2026|Overdue since 18 Sep 2026/)).toBeTruthy()
+    expect(screen.getByText(/Overdue since/).textContent).toMatch(/Overdue since 18 Sept? 2026/)
     expect(screen.getByText(/nat-2 \(\+300.00\)/)).toBeTruthy()
   })
 })
@@ -796,8 +796,11 @@ describe('client-owned accounts (ADR-0018)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Make client-owned…' }))
     const form = screen.getByRole('form', { name: 'Change ownership of tat-crm-prod-aws' })
     await userEvent.type(within(form).getByLabelText('Role ARN'), 'arn:aws:iam::123456789012:role/keel-readonly')
-    await userEvent.type(within(form).getByLabelText('Why'), 'client took the account back')
-    await userEvent.click(within(form).getByRole('button', { name: 'Make client-owned' }))
+    await userEvent.click(within(form).getByRole('button', { name: 'Continue' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Make tat-crm-prod-aws client-owned' })
+    expect(dialog.textContent).toMatch(/only read it through the role you entered and never change anything in it/)
+    await userEvent.type(within(dialog).getByLabelText('Why is the ownership changing?'), 'client took the account back')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make client-owned' }))
     const alert = await within(form).findByRole('alert')
     expect(alert.textContent).toMatch(/cannot make tat-crm-prod-aws client-owned while these Access Grants are open/)
     expect(within(alert).getAllByRole('listitem').map((li) => li.textContent)).toEqual([

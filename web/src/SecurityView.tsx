@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import { actorName } from './activityLabels'
 import { date } from './fmt'
+import { REASON_MIN } from './Dialog'
+import { useDialog } from './useDialog'
+import { Field, FormStatus } from './Field'
+import { useFieldErrors } from './useFieldErrors'
 import { count, fingerprintName, humanize, stateLabel } from './labels'
 import { delivery, security, ApiError, type Attestation, type Exception, type Release, type ServiceEntry, type VexStatement } from './api'
 
@@ -23,6 +27,8 @@ export function SecurityView({ tenantId }: { tenantId: string }) {
   const [attestations, setAttestations] = useState<Record<string, Attestation[]>>({})
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [dialog, ask] = useDialog()
+  const [done, setDone] = useState<string | null>(null)
 
   useEffect(() => {
     let stale = false
@@ -48,20 +54,37 @@ export function SecurityView({ tenantId }: { tenantId: string }) {
   const fail = (e: unknown) => setError(message(e))
   const svc = (id: string) => services.find((s) => s.id === id)
 
-  const decide = async (e: Exception, d: 'approve' | 'reject') => {
-    const note = window.prompt(d === 'approve' ? 'Approval note (why the risk is accepted)' : 'Why is this rejected?') ?? ''
-    if (d === 'reject' && !note) return
-    try {
-      await security.decideException(tenantId, e.id, d, note)
-      again()
-    } catch (err) {
-      fail(err)
-    }
-  }
+  const decide = (e: Exception, d: 'approve' | 'reject') =>
+    ask({
+      title: d === 'approve' ? 'Approve this exception' : 'Reject this exception',
+      consequence:
+        d === 'approve'
+          ? `The findings it covers are accepted as a known risk until ${date(e.expires_at)}, then they count again. Your note is recorded in Activity.`
+          : 'The request is closed and the findings stay open. Your reason is recorded in Activity.',
+      confirmLabel: d === 'approve' ? 'Approve exception' : 'Reject exception',
+      reason: d === 'approve' ? { label: 'Note', example: 'The fix ships next sprint, tracked in JIRA-123', optional: true } : { label: 'Why is it rejected?', example: 'The fix is a one-line upgrade; please do that instead' },
+      run: async (note) => {
+        try {
+          await security.decideException(tenantId, e.id, d, note)
+        } catch (err) {
+          throw new Error(message(err))
+        }
+        setError(null)
+        setDone(d === 'approve' ? 'Exception approved.' : 'Exception rejected.')
+        again()
+      },
+    })
 
   return (
     <section className="delivery">
-      {error && <p className="notice error">{error}</p>}
+      <p role="status" className={done ? 'notice ok' : undefined}>
+        {done}
+      </p>
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
 
       <h2>Releases: provenance</h2>
       {releases.length === 0 && <p className="muted">No releases yet.</p>}
@@ -91,7 +114,7 @@ export function SecurityView({ tenantId }: { tenantId: string }) {
       })}
 
       <h2>Exceptions</h2>
-      {exceptions.length === 0 && <p className="muted">No Exceptions.</p>}
+      {exceptions.length === 0 && <p className="muted">No exceptions requested.</p>}
       {exceptions.map((e) => (
         <article key={e.id} className="card finding">
           <span className={`status ${e.state === 'approved' ? 'warning' : e.state === 'requested' ? 'serious' : 'good'}`}>{stateLabel(e.state).text}</span>
@@ -113,7 +136,9 @@ export function SecurityView({ tenantId }: { tenantId: string }) {
       ))}
       <ExceptionForm tenantId={tenantId} onDone={again} onError={fail} />
 
-      <h2>VEX</h2>
+      <h2>Vulnerability statements (VEX)</h2>
+      <p className="muted">A VEX statement says whether a known vulnerability really affects one of your services, so scanners and auditors can set aside the ones that do not.</p>
+      {vex.length === 0 && <p className="muted">No statements recorded yet.</p>}
       {vex.map((v) => (
         <article key={v.id} className="card finding">
           <strong>
@@ -123,6 +148,7 @@ export function SecurityView({ tenantId }: { tenantId: string }) {
         </article>
       ))}
       {services.length > 0 && <VexForm tenantId={tenantId} services={services} onDone={again} onError={fail} />}
+      {dialog}
     </section>
   )
 }
@@ -130,34 +156,48 @@ export function SecurityView({ tenantId }: { tenantId: string }) {
 function ExceptionForm({ tenantId, onDone, onError }: { tenantId: string; onDone: () => void; onError: (e: unknown) => void }) {
   const [fingerprint, setFingerprint] = useState('')
   const [reason, setReason] = useState('')
-  const [days, setDays] = useState(30)
+  const [days, setDays] = useState('30')
+  const [sent, setSent] = useState<string | null>(null)
+  const errors = useFieldErrors()
+  const n = Number(days)
+  const r = reason.trim().length
+  const problem = {
+    fingerprint: fingerprint.trim() === '' ? 'Enter which findings this covers, for example vuln:CVE-2026-1234:.' : null,
+    reason: r === 0 ? `Say why the risk is acceptable, in at least ${REASON_MIN} characters.` : r < REASON_MIN ? `That is a little short: ${REASON_MIN - r} more character${REASON_MIN - r === 1 ? '' : 's'}, please.` : null,
+    days: !Number.isInteger(n) || n < 1 || n > 90 ? 'Choose a whole number of days from 1 to 90.' : null,
+  }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setSent(null)
+    if (!errors.attempt(problem, e)) return
     try {
-      await security.requestException(tenantId, { fingerprint, reason, expires_at: new Date(Date.now() + days * 86400000).toISOString() })
+      await security.requestException(tenantId, { fingerprint: fingerprint.trim(), reason: reason.trim(), expires_at: new Date(Date.now() + n * 86400000).toISOString() })
       setFingerprint('')
       setReason('')
+      setSent('Exception requested. It needs approval before it takes effect.')
       onDone()
     } catch (err) {
       onError(err)
     }
   }
   return (
-    <form className="card toolbar" onSubmit={submit}>
-      <label>
-        Findings{' '}
-        <input value={fingerprint} onChange={(e) => setFingerprint(e.target.value)} placeholder="vuln:CVE-2026-1234:" required />
-      </label>
-      <label>
-        Reason <input value={reason} onChange={(e) => setReason(e.target.value)} minLength={10} required />
-      </label>
-      <label>
-        Days{' '}
-        <input type="number" min={1} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} />
-      </label>
-      <button className="primary" type="submit">
-        Request exception
-      </button>
+    <form className="card form" noValidate onSubmit={submit}>
+      <h3>Request an exception</h3>
+      <Field label="Findings covered" help="The fingerprint shared by the findings, for example vuln:CVE-2026-1234: covers every finding for that CVE." error={errors.shows('fingerprint') ? problem.fingerprint : null}>
+        {(p) => <input {...p} value={fingerprint} onChange={(e) => setFingerprint(e.target.value)} onBlur={() => errors.leave('fingerprint')} placeholder="vuln:CVE-2026-1234:" required />}
+      </Field>
+      <Field label="Reason" help="Why the risk is acceptable for now. Approvers read this." error={errors.shows('reason') ? problem.reason : null}>
+        {(p) => <input {...p} value={reason} onChange={(e) => setReason(e.target.value)} onBlur={() => errors.leave('reason')} required />}
+      </Field>
+      <Field label="Days" help="How long the exception lasts, 1 to 90 days. It lapses by itself." error={errors.shows('days') ? problem.days : null}>
+        {(p) => <input {...p} type="number" inputMode="numeric" min={1} max={90} value={days} onChange={(e) => setDays(e.target.value)} onBlur={() => errors.leave('days')} />}
+      </Field>
+      <div className="actions">
+        <button className="primary" type="submit">
+          Request exception
+        </button>
+      </div>
+      <FormStatus ok={sent} />
     </form>
   )
 }
@@ -168,11 +208,20 @@ function VexForm({ tenantId, services, onDone, onError }: { tenantId: string; se
   const [status, setStatus] = useState('not_affected')
   const [justification, setJustification] = useState('')
   const [statement, setStatement] = useState('')
+  const [sent, setSent] = useState<string | null>(null)
+  const errors = useFieldErrors()
+  const problem = {
+    vulnerability: vulnerability.trim() === '' ? 'Enter the vulnerability ID, for example CVE-2026-1234.' : null,
+    justification: status === 'not_affected' && !justification && !statement.trim() ? 'Choose why the service is not affected, or describe the impact below.' : null,
+    statement: status === 'affected' && statement.trim() === '' ? 'Say what will be done about it.' : null,
+  }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setSent(null)
+    if (!errors.attempt(problem, e)) return
     try {
       await security.recordVex(tenantId, {
-        vulnerability,
+        vulnerability: vulnerability.trim(),
         service_id: service,
         status,
         justification: justification || undefined,
@@ -181,58 +230,65 @@ function VexForm({ tenantId, services, onDone, onError }: { tenantId: string; se
       })
       setVulnerability('')
       setStatement('')
+      setSent('Statement recorded.')
       onDone()
     } catch (err) {
       onError(err)
     }
   }
   return (
-    <form className="card toolbar" onSubmit={submit}>
-      <label>
-        Vulnerability <input value={vulnerability} onChange={(e) => setVulnerability(e.target.value)} placeholder="CVE-2026-1234" required />
-      </label>
-      <label>
-        Service{' '}
-        <select value={service} onChange={(e) => setService(e.target.value)}>
-          {services.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.slug}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Status{' '}
-        <select value={status} onChange={(e) => setStatus(e.target.value)}>
-          {['not_affected', 'affected', 'fixed', 'under_investigation'].map((s) => (
-            <option key={s} value={s}>
-              {stateLabel(s).text}
-            </option>
-          ))}
-        </select>
-      </label>
-      {status === 'not_affected' && (
-        <label>
-          Justification{' '}
-          <select value={justification} onChange={(e) => setJustification(e.target.value)} required={!statement}>
-            <option value="">Choose…</option>
-            {justifications.map((j) => (
-              <option key={j} value={j}>
-                {humanize(j)}
+    <form className="card form" noValidate onSubmit={submit}>
+      <h3>Record a statement</h3>
+      <Field label="Vulnerability" help="Its public ID, such as CVE-2026-1234." error={errors.shows('vulnerability') ? problem.vulnerability : null}>
+        {(p) => <input {...p} value={vulnerability} onChange={(e) => setVulnerability(e.target.value)} onBlur={() => errors.leave('vulnerability')} placeholder="CVE-2026-1234" required />}
+      </Field>
+      <Field label="Service" help="The service the statement is about.">
+        {(p) => (
+          <select {...p} value={service} onChange={(e) => setService(e.target.value)}>
+            {services.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.slug}
               </option>
             ))}
           </select>
-        </label>
+        )}
+      </Field>
+      <Field label="Status" help="Not affected means the vulnerability cannot be exploited in this service. Affected means it can.">
+        {(p) => (
+          <select {...p} value={status} onChange={(e) => setStatus(e.target.value)}>
+            {['not_affected', 'affected', 'fixed', 'under_investigation'].map((s) => (
+              <option key={s} value={s}>
+                {stateLabel(s).text}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {status === 'not_affected' && (
+        <Field label="Justification" help="The reason it cannot be exploited." error={errors.shows('justification') ? problem.justification : null}>
+          {(p) => (
+            <select {...p} value={justification} onChange={(e) => setJustification(e.target.value)} onBlur={() => errors.leave('justification')} required={!statement}>
+              <option value="">Choose…</option>
+              {justifications.map((j) => (
+                <option key={j} value={j}>
+                  {humanize(j)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
       )}
       {(status === 'not_affected' || status === 'affected') && (
-        <label>
-          {status === 'affected' ? 'Action' : 'Impact'}{' '}
-          <input value={statement} onChange={(e) => setStatement(e.target.value)} required={status === 'affected'} />
-        </label>
+        <Field label={status === 'affected' ? 'Action' : 'Impact'} optional={status !== 'affected'} help={status === 'affected' ? 'What will be done about it, and by when.' : 'Anything a reader should know about why there is no impact.'} error={errors.shows('statement') ? problem.statement : null}>
+          {(p) => <input {...p} value={statement} onChange={(e) => setStatement(e.target.value)} onBlur={() => errors.leave('statement')} required={status === 'affected'} />}
+        </Field>
       )}
-      <button className="primary" type="submit">
-        Record VEX statement
-      </button>
+      <div className="actions">
+        <button className="primary" type="submit">
+          Record VEX statement
+        </button>
+      </div>
+      <FormStatus ok={sent} />
     </form>
   )
 }

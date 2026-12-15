@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, finops, ApiError, type CloudAccount, type Finding, type FindingPage, type Recommendation } from './api'
-import { date, dateTime } from './fmt'
+import { Moment } from './Moment'
+import { amountsIn, date, exactTime, number } from './fmt'
+import { useDialog } from './useDialog'
 import { count, findingKind, severity } from './labels'
 import { describeFilter, kindOptions, passes, severities, sortNames, sorts, statuses, type FindingFilter } from './findingsList'
 import { NoMatches, Pager, ResultCount } from './ListParts'
@@ -11,7 +13,7 @@ const PAGE = 20
 const defaults = { severity: '', kind: '', status: 'open', overdue: '', sort: 'severity', page: '1' }
 const allowed = { severity: severities, status: statuses, sort: sorts, overdue: ['1'] }
 const statusNames = { open: 'Open', resolved: 'Resolved', all: 'Open and resolved' }
-const total = (n: number) => n.toLocaleString('en-GB')
+const total = number
 
 /**
  * The inbox. Filtering, sorting and paging happen on the server, which also counts what each choice would show,
@@ -25,6 +27,8 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
   const [data, setData] = useState<FindingPage | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
+  const [dialog, ask] = useDialog()
+  const [done, setDone] = useState<string | null>(null)
   // The Finding a link points at, fetched on its own: it may be on another page or behind a filter.
   const [fetched, setFetched] = useState<{ id: string; finding: Finding | 'missing' }>()
   const linked = focus !== undefined && fetched?.id === focus ? fetched.finding : null
@@ -98,16 +102,22 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
     }
   }
 
-  const resolve = async (f: Finding) => {
-    const reason = window.prompt('How was this resolved?')
-    if (!reason) return
-    try {
-      await finops.resolve(tenantId, f.id, reason)
-      setReload((n) => n + 1)
-    } catch (e) {
-      setError(e instanceof ApiError && e.status === 403 ? 'You are not allowed to resolve findings here.' : (e as Error).message)
-    }
-  }
+  const resolve = (f: Finding) =>
+    ask({
+      title: 'Resolve this finding',
+      consequence: `“${amountsIn(f.title)}” will leave the open list and be recorded in Activity, with your reason.`,
+      confirmLabel: 'Resolve finding',
+      reason: { label: 'How was it resolved?', example: 'Fixed in PR 482, deployed on 3 Nov' },
+      run: async (reason) => {
+        try {
+          await finops.resolve(tenantId, f.id, reason)
+        } catch (e) {
+          throw e instanceof ApiError && e.status === 403 ? new Error('You are not allowed to resolve findings here.') : e
+        }
+        setDone('Finding resolved. It is now under Resolved, with your reason.')
+        setReload((n) => n + 1)
+      },
+    })
 
   if (error) return <p className="notice error">{error}</p>
   if (!data) return <p className="muted">Loading findings…</p>
@@ -128,6 +138,9 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
   const rows = data.items.filter((f) => f.id !== pinned?.id)
   return (
     <section className="findings">
+      <p role="status" className={done ? 'notice ok' : undefined}>
+        {done}
+      </p>
       {linked === 'missing' && (
         <p className="notice error" role="alert">
           The linked Finding could not be loaded. It may have been removed.
@@ -207,6 +220,7 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
         rows.map(card)
       )}
       <Pager page={paged} noun="Findings" onPage={(n) => set({ page: String(n) })} />
+      {dialog}
     </section>
   )
 }
@@ -225,7 +239,7 @@ function FindingCard({ f, rec: r, accounts, focusRef, onOpenPR, onResolve }: { f
       <span className={`status ${s.cls}`}>
         <span aria-hidden>{s.icon}</span> {s.text} · {findingKind(f.kind)}
       </span>
-      <h3>{f.title}</h3>
+      <h3>{amountsIn(f.title)}</h3>
       {cur && rec && (
         <span className="meta">
           {Object.keys(rec)
@@ -238,11 +252,15 @@ function FindingCard({ f, rec: r, accounts, focusRef, onOpenPR, onResolve }: { f
       )}
       <div className="meta-row">
         {resolved && f.resolution && <span className="meta">Resolved: {f.resolution}</span>}
-        <span className="meta">First seen {dateTime(f.first_seen_at)}</span>
+        <span className="meta">
+          First seen <Moment iso={f.first_seen_at} />
+        </span>
         {f.due_at && (
           <span className={f.overdue_at ? 'status critical' : 'meta'}>
             {f.overdue_at ? '✕ Overdue since ' : 'Due '}
-            {date(f.due_at)}
+            <time dateTime={f.due_at} title={exactTime(f.due_at)}>
+              {date(f.due_at)}
+            </time>
           </span>
         )}
       </div>

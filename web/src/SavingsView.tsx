@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, finops, fmtMoney, type Project, type Savings } from './api'
-import { date } from './fmt'
+import { api, finops, type Project, type Savings } from './api'
+import { date, money } from './fmt'
 
 /** Savings recommended → accepted → applied → realised, for the Tenant or one Project (#75). */
 export function SavingsView({ tenantId }: { tenantId: string }) {
@@ -48,22 +48,22 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
       <div className="tiles">
         <div className="tile">
           <div className="label">Open advice</div>
-          <div className="value">{fmtMoney(data.open, c)}</div>
+          <div className="value">{money(data.open, c)}</div>
           <div className="sub">per month, not yet decided</div>
         </div>
         <div className="tile">
           <div className="label">Accepted</div>
-          <div className="value">{fmtMoney(data.accepted, c)}</div>
+          <div className="value">{money(data.accepted, c)}</div>
           <div className="sub">per month, awaiting change</div>
         </div>
         <div className="tile">
           <div className="label">Applied</div>
-          <div className="value">{fmtMoney(data.applied, c)}</div>
+          <div className="value">{money(data.applied, c)}</div>
           <div className="sub">per month, as recommended</div>
         </div>
         <div className="tile">
           <div className="label">Realised</div>
-          <div className="value">{fmtMoney(data.realised, c)}</div>
+          <div className="value">{money(data.realised, c)}</div>
           <div className={`status ${data.regressions > 0 ? 'serious' : 'good'}`}>
             <span aria-hidden>{data.regressions > 0 ? '!' : '✓'}</span>{' '}
             {data.regressions > 0 ? `${data.regressions} regression${data.regressions > 1 ? 's' : ''}` : 'No regressions'}
@@ -75,8 +75,8 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
         <article key={i.id} className="card finding">
           <strong>{i.resource_id}</strong>
           <span className="meta">
-            Applied {date(i.applied_at)} · recommended {fmtMoney(i.recommended, c)}/month ·{' '}
-            {i.realised === null ? 'waiting for 7 days of data' : `realised ${fmtMoney(i.realised, c)}/month (${i.method})`}
+            Applied {date(i.applied_at)} · recommended {money(i.recommended, c)}/month ·{' '}
+            {i.realised === null ? 'waiting for 7 days of data' : `realised ${money(i.realised, c)}/month (${i.method})`}
           </span>
           {i.regression && (
             <span className="status serious">

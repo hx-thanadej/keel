@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { actorName } from './activityLabels'
 import { count, flowKind, plainText, policyName, stateLabel, subjectName } from './labels'
-import { date, relativeTime } from './fmt'
+import { date, exactTime, number, relativeTime } from './fmt'
+import { Field, FormStatus } from './Field'
+import { useFieldErrors } from './useFieldErrors'
 import { ListHeading, Pager, SummaryStrip } from './ListParts'
 import { pageInfo, pageNumber, paginate, useQueryState } from './listQuery'
 import { groupReleases } from './releaseGroups'
@@ -135,13 +137,17 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
   const failedRuns = flows.filter((f) => f.state === 'failed').length
   return (
     <section className="delivery">
-      {error && <p className="notice error">{error}</p>}
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
       <SummaryStrip
         label="Delivery summary"
         items={[
           { text: count(services.length, 'service') },
           { text: count(releases.total, 'release') },
-          waiting.total > 0 ? { text: `${waiting.total.toLocaleString('en-GB')} awaiting approval`, tone: 'warning' } : { text: 'Nothing awaiting approval' },
+          waiting.total > 0 ? { text: `${number(waiting.total)} awaiting approval`, tone: 'warning' } : { text: 'Nothing awaiting approval' },
           ...(failedRuns > 0 ? [{ text: `${count(failedRuns, 'run')} failed`, tone: 'critical' as const }] : []),
         ]}
       />
@@ -160,14 +166,14 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
             </article>
           ))}
           <Pager page={approvals} noun="Approval" onPage={(n) => set({ approvals: String(n) })} />
-          {waiting.total > waiting.items.length && <p className="meta">Showing {waiting.items.length.toLocaleString('en-GB')} of {waiting.total.toLocaleString('en-GB')} waiting. Approve some to see the rest.</p>}
+          {waiting.total > waiting.items.length && <p className="meta">Showing {number(waiting.items.length)} of {number(waiting.total)} waiting. Approve some to see the rest.</p>}
         </>
       )}
 
       <ListHeading>Releases</ListHeading>
       {releases.total === 0 && <p className="muted">No releases yet. CI creates them after a signed build.</p>}
       {releases.items.length < Object.keys(releases.by_service).length && (
-        <p className="meta">Showing {releases.items.length.toLocaleString('en-GB')} of {Object.keys(releases.by_service).length.toLocaleString('en-GB')} services that have releases.</p>
+        <p className="meta">Showing {number(releases.items.length)} of {number(Object.keys(releases.by_service).length)} services that have releases.</p>
       )}
       {groups.map((g) => {
         const card = (r: Release) => <ReleaseCard key={r.id} tenantId={tenantId} release={r} service={g.service} envs={envs.filter((e) => e.project_id === g.service?.project_id)} onDone={again} onError={(m) => setError(m)} />
@@ -175,7 +181,7 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
           <section key={g.id} className="service-group" aria-label={g.service?.name ?? 'Other releases'}>
             <div className="group-head">
               <h3>{g.service?.name ?? 'Other releases'}</h3>
-              <span className="meta" title={date(g.latest.created_at)}>
+              <span className="meta" title={exactTime(g.latest.created_at)}>
                 {count(g.olderCount + 1, 'release')} · latest {relativeTime(g.latest.created_at)}
               </span>
               {g.pending > 0 && <span className="status warning">
@@ -330,24 +336,25 @@ function ReleaseCard({ tenantId, release, service, envs, onDone, onError }: {
         {service?.name ?? 'Service'} {release.version}
       </strong>
       <span className="meta">
-        Released {date(release.created_at)}
+        Released <time dateTime={release.created_at} title={exactTime(release.created_at)}>{date(release.created_at)}</time>
         {release.images.length > 0 && ' · '}
         {release.images.map((i) => (
           <ImageRef key={i.digest} name={i.name} digest={i.digest} />
         ))}
       </span>
       <div className="toolbar">
-        <label>
-          Promote to{' '}
-          <select value={target} onChange={(e) => check(e.target.value)}>
-            <option value="">Choose an environment</option>
-            {envs.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Field label="Promote to" help="Pick where this version should go next; Keel checks the rules before you confirm.">
+          {(p) => (
+            <select {...p} value={target} onChange={(e) => check(e.target.value)}>
+              <option value="">Choose an environment</option>
+              {envs.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
         {decision && (
           <button className="primary" disabled={!decision.allow} onClick={promote}>
             {decision.needs_approval ? 'Request promotion' : 'Promote'}
@@ -366,56 +373,68 @@ function NewService({ tenantId, projects, templates, onDone, onError }: { tenant
   const [template, setTemplate] = useState(templates[0]?.name ?? '')
   const [slug, setSlug] = useState('')
   const [tier, setTier] = useState('nonprod')
+  const [sent, setSent] = useState<string | null>(null)
+  const errors = useFieldErrors()
+  const name = slug.trim()
+  const problem = {
+    slug: name === '' ? 'Give the service a name, for example crm-api.' : !/^[a-z0-9][a-z0-9-]*$/.test(name) ? 'Use lowercase letters, numbers and hyphens only, starting with a letter or number, like crm-api.' : null,
+  }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setSent(null)
+    if (!errors.attempt(problem, e)) return
     try {
-      await delivery.createService(tenantId, project, { slug, title: slug, template, tier })
+      await delivery.createService(tenantId, project, { slug: name, title: name, template, tier })
       setSlug('')
+      setSent(`Creating ${name}. Its setup shows under Runs.`)
       onDone()
     } catch (err) {
       onError(message(err))
     }
   }
   return (
-    <form className="card" onSubmit={submit}>
+    <form className="card form" noValidate onSubmit={submit}>
       <h2>New service</h2>
-      <div className="toolbar">
-        <label>
-          Project{' '}
-          <select value={project} onChange={(e) => setProject(e.target.value)}>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
+      <Field label="Project" help="The project the service belongs to.">
+        {(p) => (
+          <select {...p} value={project} onChange={(e) => setProject(e.target.value)}>
+            {projects.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
               </option>
             ))}
           </select>
-        </label>
-        <label>
-          Template{' '}
-          <select value={template} onChange={(e) => setTemplate(e.target.value)}>
+        )}
+      </Field>
+      <Field label="Template" help="The starter code and pipeline the new repository is created from.">
+        {(p) => (
+          <select {...p} value={template} onChange={(e) => setTemplate(e.target.value)}>
             {templates.map((t) => (
               <option key={t.name} value={t.name}>
                 {t.name}
               </option>
             ))}
           </select>
-        </label>
-        <label>
-          Name{' '}
-          <input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="crm-api" pattern="[a-z0-9][a-z0-9-]*" required />
-        </label>
-        <label>
-          Tier{' '}
-          <select value={tier} onChange={(e) => setTier(e.target.value)}>
+        )}
+      </Field>
+      <Field label="Name" help="Lowercase letters, numbers and hyphens. It becomes the repository name." error={errors.shows('slug') ? problem.slug : null}>
+        {(p) => <input {...p} value={slug} onChange={(e) => setSlug(e.target.value)} onBlur={() => errors.leave('slug')} placeholder="crm-api" pattern="[a-z0-9][a-z0-9-]*" required />}
+      </Field>
+      <Field label="Tier" help="Non-production for dev and test, Production for live traffic, Sandbox for experiments.">
+        {(p) => (
+          <select {...p} value={tier} onChange={(e) => setTier(e.target.value)}>
             <option value="nonprod">Non-production</option>
             <option value="prod">Production</option>
             <option value="sandbox">Sandbox</option>
           </select>
-        </label>
+        )}
+      </Field>
+      <div className="actions">
         <button className="primary" type="submit">
           Create repository and service
         </button>
       </div>
+      <FormStatus ok={sent} />
     </form>
   )
 }

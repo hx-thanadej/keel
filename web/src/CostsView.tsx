@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { finops, fmtMoney, type DailyCost } from './api'
+import { finops, type DailyCost } from './api'
+import { money } from './fmt'
 import { Breakdown } from './Breakdown'
 import { providerName } from './labels'
 import { NoCostsForMonth } from './BillSyncStatus'
@@ -48,7 +49,11 @@ export function CostsView({ tenantId }: { tenantId: string }) {
           Download CSV
         </a>
       </div>
-      {error && <p className="notice error">{error}</p>}
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
       {rows && rows.length === 0 && <NoCostsForMonth key={month} tenantId={tenantId} month={month} />}
       {totals.length > 0 && (
         <div className="card table-wrap">
@@ -64,8 +69,8 @@ export function CostsView({ tenantId }: { tenantId: string }) {
               {totals.map((t) => (
                 <tr key={t.scope + t.currency}>
                   <td>{t.scope}</td>
-                  <td>{fmtMoney(t.billed, t.currency)}</td>
-                  <td>{fmtMoney(t.effective, t.currency)}</td>
+                  <td>{money(t.billed, t.currency)}</td>
+                  <td>{money(t.effective, t.currency)}</td>
                 </tr>
               ))}
             </tbody>
