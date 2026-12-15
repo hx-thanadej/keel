@@ -1,7 +1,7 @@
 /**
  * Every date, time, number and amount the portal shows is formatted here, in one locale and one shape,
  * so the same moment or sum never reads two ways. Nothing else in `src` may call `toLocale*` or `Intl`
- * (the `adhoc.test.ts` guard fails if it does).
+ * (`pnpm run lint` fails if it does; the rules are in `.oxlintrc.json`).
  *
  * The text is assembled here from fixed tables and from the digits `Intl` hands back, never from its
  * wording, so it reads the same on every Node and browser whatever ICU/CLDR revision they ship

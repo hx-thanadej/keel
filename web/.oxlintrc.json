@@ -1,8 +1,92 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
+  "plugins": [
+    "react",
+    "typescript",
+    "oxc"
+  ],
+  "env": {
+    "browser": true
+  },
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true
+      }
+    ],
+    "no-alert": "error",
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "prompt",
+        "message": "Ask through useDialog() from Dialog.tsx; the portal has no browser prompt, confirm or alert."
+      },
+      {
+        "name": "confirm",
+        "message": "Ask through useDialog() from Dialog.tsx; the portal has no browser prompt, confirm or alert."
+      },
+      {
+        "name": "alert",
+        "message": "Ask through useDialog() from Dialog.tsx; the portal has no browser prompt, confirm or alert."
+      },
+      {
+        "name": "Intl",
+        "message": "Format through fmt.ts (date, dateTime, money, number, list); nothing else formats dates, numbers or amounts."
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "property": "prompt",
+        "message": "Ask through useDialog() from Dialog.tsx; the portal has no browser prompt, confirm or alert."
+      },
+      {
+        "property": "confirm",
+        "message": "Ask through useDialog() from Dialog.tsx; the portal has no browser prompt, confirm or alert."
+      },
+      {
+        "property": "alert",
+        "message": "Ask through useDialog() from Dialog.tsx; the portal has no browser prompt, confirm or alert."
+      },
+      {
+        "property": "Intl",
+        "message": "Format through fmt.ts (date, dateTime, money, number, list); nothing else formats dates, numbers or amounts."
+      },
+      {
+        "property": "toLocaleString",
+        "message": "Format through fmt.ts (date, dateTime, money, number, list); nothing else formats dates, numbers or amounts."
+      },
+      {
+        "property": "toLocaleDateString",
+        "message": "Format through fmt.ts (date, dateTime, money, number, list); nothing else formats dates, numbers or amounts."
+      },
+      {
+        "property": "toLocaleTimeString",
+        "message": "Format through fmt.ts (date, dateTime, money, number, list); nothing else formats dates, numbers or amounts."
+      },
+      {
+        "property": "toLocaleUpperCase",
+        "message": "Format through fmt.ts (date, dateTime, money, number, list); nothing else formats dates, numbers or amounts."
+      },
+      {
+        "property": "toLocaleLowerCase",
+        "message": "Format through fmt.ts (date, dateTime, money, number, list); nothing else formats dates, numbers or amounts."
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/fmt.ts",
+        "src/__tests__/**"
+      ],
+      "rules": {
+        "no-alert": "off",
+        "no-restricted-globals": "off",
+        "no-restricted-properties": "off"
+      }
+    }
+  ]
 }
