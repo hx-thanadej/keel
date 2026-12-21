@@ -103,7 +103,7 @@ func (e Evaluator) raise(ctx context.Context, b Budget, st Status) ([]Alert, err
 				return err
 			}
 			inserted = true
-			_, err = activity.Record(ctx, tx, activity.Activity{TenantID: b.TenantID, Source: "keel/budget", Type: "keel.budget.threshold_crossed",
+			_, err = activity.Record(ctx, tx, activity.Activity{TenantID: b.TenantID, Source: "keel/budget", Type: activity.BudgetThresholdCrossed,
 				Subject: "budget/" + b.ID, Operation: "EvaluateBudget", Kind: activity.Other, Actor: keelActor,
 				Resources: []activity.Resource{{Type: "budget", UID: b.ID}}, Outcome: activity.Success,
 				StatusDetail: fmt.Sprintf("%s %s ≥ %s%% of %s %s budget for %s (data final: %v)", th.Basis, value, a.Pct, st.Budget, st.Currency, a.Month, st.Final)})

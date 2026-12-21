@@ -39,7 +39,7 @@ func markApplied(ctx context.Context, tx pgx.Tx, tenant, cloudAccount, external 
 	if _, err := tx.Exec(ctx, `UPDATE cloud_accounts SET baseline_version = $2, baseline_applied_at = now() WHERE id = $1`, cloudAccount, b.Version); err != nil {
 		return err
 	}
-	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/landing-zone", Type: "keel.landing_zone.applied", Subject: "cloud_account/" + cloudAccount,
+	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/landing-zone", Type: activity.LandingZoneApplied, Subject: "cloud_account/" + cloudAccount,
 		Operation: "ApplyLandingZone", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
 		Resources:    []activity.Resource{{Type: "cloud_account", UID: cloudAccount}},
 		StatusDetail: fmt.Sprintf("%s (%s) on %s", b.Version, b.Hash(), external), Why: activity.Why{Reason: why}})

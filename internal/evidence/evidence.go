@@ -221,7 +221,7 @@ func (e Exporter) Export(ctx context.Context, tenant, framework string, from, to
 	b.KeyID = "keel:" + hex.EncodeToString(ks[:8])
 	b.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(e.Key, m))
 	return b, e.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
-		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/evidence", Type: "keel.evidence.exported", Subject: "tenant/" + tenant,
+		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/evidence", Type: activity.EvidenceExported, Subject: "tenant/" + tenant,
 			Operation: "ExportEvidence", Kind: activity.Read, Actor: by, Outcome: activity.Success,
 			StatusDetail: fmt.Sprintf("%s %s %s → %s, %d sections", Format, strings.Join(b.Manifest.Frameworks, ","), from.Format("2006-01-02"), to.Format("2006-01-02"), len(names))})
 		return err

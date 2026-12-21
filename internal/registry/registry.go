@@ -68,7 +68,7 @@ func IssueToken(ctx context.Context, st *store.Store, b Broker, domain, tenant, 
 	}
 	c.Registry = domain
 	return c, st.InTenant(ctx, tenant, func(tx pgx.Tx) error {
-		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/registry", Type: "keel.registry.token_issued", Subject: "service/" + service,
+		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/registry", Type: activity.RegistryTokenIssued, Subject: "service/" + service,
 			Operation: "IssueRegistryToken", Kind: activity.Create, Actor: by, Outcome: activity.Success,
 			Resources:    []activity.Resource{{Type: "service", UID: service}},
 			StatusDetail: fmt.Sprintf("push token for %s/%s until %s", domain, c.Namespace, c.ExpiresAt.UTC().Format(time.RFC3339))})
@@ -115,7 +115,7 @@ func Step(st *store.Store, reg Registry, keep int) flow.Step {
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
-			_, err = activity.Record(ctx, tx, activity.Activity{TenantID: r.Tenant, Source: "keel/registry", Type: "keel.registry.namespace_created", Subject: "project/" + r.Str("project_id"),
+			_, err = activity.Record(ctx, tx, activity.Activity{TenantID: r.Tenant, Source: "keel/registry", Type: activity.RegistryNamespaceCreated, Subject: "project/" + r.Str("project_id"),
 				Operation: "EnsureRegistryNamespace", Kind: activity.Create, Actor: keelActor, Outcome: activity.Success,
 				Resources:    []activity.Resource{{Type: "project", UID: r.Str("project_id")}},
 				StatusDetail: fmt.Sprintf("namespace %s (immutable tags, keep %d per repository, scan on push)", name, keep)})

@@ -146,7 +146,7 @@ func (s Service) Ingest(ctx context.Context, tenant, service string, u Upload, b
 			tenant, service, run.Tool, run.Scope, run.CommitSHA, run.Ref, run.Results, run.Raised, run.Resolved, by.UID).Scan(&run.ID, &run.CreatedAt); err != nil {
 			return err
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/scans", Type: "keel.scan.ingested", Subject: "service/" + service,
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/scans", Type: activity.ScanIngested, Subject: "service/" + service,
 			Operation: "IngestScan", Kind: activity.Create, Actor: by, Outcome: activity.Success,
 			Resources: []activity.Resource{{Type: "service", UID: service, OwnerTeam: team}, {Type: "scan_run", UID: run.ID}},
 			StatusDetail: fmt.Sprintf("%s %s scan of %s@%.12s: %d results, %d new, %d resolved, %d code scanning results left to GitHub",

@@ -112,7 +112,7 @@ func (m Manager) ensure(ctx context.Context, tenant, cloudAccount, env, account 
 		if len(what) == 0 {
 			return nil
 		}
-		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/ci-identity", Type: "keel.ci_identity.changed", Subject: "cloud_account/" + cloudAccount,
+		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/ci-identity", Type: activity.CIIdentityChanged, Subject: "cloud_account/" + cloudAccount,
 			Operation: "EnsureCIIdentity", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
 			Resources:    []activity.Resource{{Type: "cloud_account", UID: cloudAccount}},
 			StatusDetail: fmt.Sprintf("%s on %s; trusts %d subject(s)", strings.Join(what, ", "), account, len(subjects)),

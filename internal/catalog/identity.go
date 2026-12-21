@@ -46,7 +46,7 @@ func (s *Service) CreateIdentityProvider(ctx context.Context, p auth.Principal, 
 	out := in
 	out.TenantID = tenantID
 	err := s.do(ctx, p, write{action: "identity_provider.create", res: authz.Resource{Type: "identity_provider", TenantID: tenantID},
-		actType: "keel.identity_provider.created", operation: "CreateIdentityProvider", kind: activity.Create, why: why},
+		actType: activity.IdentityProviderCreated, operation: "CreateIdentityProvider", kind: activity.Create, why: why},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `INSERT INTO identity_providers (tenant_id, issuer, client_id, client_secret_ref, groups_claim, email_domain)
 				VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`, tenantID, in.Issuer, in.ClientID, in.ClientSecretRef, in.GroupsClaim, in.EmailDomain).Scan(&out.ID)
@@ -86,7 +86,7 @@ func (s *Service) AddGroupRole(ctx context.Context, p auth.Principal, tenantID, 
 	out := in
 	out.IdPID = idpID
 	err := s.do(ctx, p, write{action: "identity_provider.update", res: authz.Resource{Type: "identity_provider", ID: idpID, TenantID: tenantID},
-		actType: "keel.idp_group_role.created", operation: "AddGroupRole", kind: activity.Create, why: why},
+		actType: activity.IDPGroupRoleCreated, operation: "AddGroupRole", kind: activity.Create, why: why},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `INSERT INTO idp_group_roles (tenant_id, idp_id, group_name, role, target_tenant_id, team_ids)
 				VALUES ($1, $2, $3, $4, $5, $6::uuid[]) RETURNING id::text`, tenantID, idpID, in.Group, in.Role, in.TargetTenantID, in.TeamIDs).Scan(&out.ID)

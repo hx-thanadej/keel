@@ -137,21 +137,21 @@ func (s Service) Configure(ctx context.Context, tenant string, ch Change, by act
 			tenant, out.DataRegions, out.DeletionEnabled, out.LegalHold, now, by.UID); err != nil {
 			return err
 		}
-		var types []string
+		var types []activity.Type
 		switch {
 		case out.DeletionEnabled && !was.DeletionEnabled:
-			types = append(types, "keel.pdpa.deletion.enabled")
+			types = append(types, activity.PDPADeletionEnabled)
 		case !out.DeletionEnabled && was.DeletionEnabled:
-			types = append(types, "keel.pdpa.deletion.disabled")
+			types = append(types, activity.PDPADeletionDisabled)
 		}
 		switch {
 		case lifted:
-			types = append(types, "keel.pdpa.legal_hold.lifted")
+			types = append(types, activity.PDPALegalHoldLifted)
 		case out.LegalHold != was.LegalHold:
-			types = append(types, "keel.pdpa.legal_hold.placed")
+			types = append(types, activity.PDPALegalHoldPlaced)
 		}
 		if len(types) == 0 {
-			types = append(types, "keel.pdpa.settings.updated")
+			types = append(types, activity.PDPASettingsUpdated)
 		}
 		hold := func(h string) string {
 			if h == "" {
@@ -209,7 +209,7 @@ func (s Service) Overview(ctx context.Context, tenant string) (Overview, error) 
 		var run LastRun
 		var typ string
 		err = tx.QueryRow(ctx, `SELECT occurred_at, type, coalesce(event->'data'->>'status_detail', '') FROM activities
-			WHERE type = ANY ($1) ORDER BY seq DESC LIMIT 1`, []string{retentionType(DryRun), retentionType(Deleted), retentionType(Held)}).
+			WHERE type = ANY ($1) ORDER BY seq DESC LIMIT 1`, []string{retentionType(DryRun).String(), retentionType(Deleted).String(), retentionType(Held).String()}).
 			Scan(&run.RanAt, &typ, &run.Detail)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -217,7 +217,7 @@ func (s Service) Overview(ctx context.Context, tenant string) (Overview, error) 
 		if err != nil {
 			return err
 		}
-		run.RanAt, run.Mode = run.RanAt.UTC(), Mode(strings.TrimPrefix(typ, retentionType("")))
+		run.RanAt, run.Mode = run.RanAt.UTC(), Mode(strings.TrimPrefix(typ, retentionPrefix))
 		out.LastRetention = &run
 		return nil
 	})

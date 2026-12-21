@@ -59,7 +59,7 @@ func record(ctx context.Context, tx pgx.Tx, tenant, account, detail string) erro
 	if _, err := tx.Exec(ctx, `UPDATE cloud_accounts SET boundary_version = $2 WHERE id = $1`, account, Version); err != nil {
 		return err
 	}
-	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/boundary", Type: "keel.boundary.applied", Subject: "cloud_account/" + account,
+	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/boundary", Type: activity.BoundaryApplied, Subject: "cloud_account/" + account,
 		Operation: "ApplyBoundary", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
 		Resources: []activity.Resource{{Type: "cloud_account", UID: account}}, StatusDetail: detail})
 	return err

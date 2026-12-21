@@ -34,7 +34,7 @@ func RequirePlatformOwned(ctx context.Context, st *store.Store, tenant, accountI
 		}
 		refused = true
 		_, err = activity.Record(ctx, tx, activity.Activity{
-			TenantID: tenant, Source: "keel/catalog", Type: "keel.cloud_account.change_refused",
+			TenantID: tenant, Source: "keel/catalog", Type: activity.CloudAccountChangeRefused,
 			Subject: "cloud_account/" + accountID, Operation: operation, Kind: activity.Update, Actor: by,
 			Resources: []activity.Resource{{Type: "cloud_account", UID: accountID}},
 			Why:       activity.Why{Reason: "ADR-0018"}, Outcome: activity.Failure,

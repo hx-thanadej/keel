@@ -230,7 +230,7 @@ func (in *Ingester) Load(ctx context.Context, l Load) (LoadResult, error) {
 				return err
 			}
 			_, err = activity.Record(ctx, tx, activity.Activity{
-				TenantID: tenant, Source: "keel/cost", Type: "keel.cost.loaded", Subject: "cost_load/" + res.LoadID,
+				TenantID: tenant, Source: "keel/cost", Type: activity.CostLoaded, Subject: "cost_load/" + res.LoadID,
 				Operation: "LoadCosts", Kind: activity.Create, Actor: actor, Outcome: activity.Success,
 				StatusDetail: loadDetail(l, period),
 			})

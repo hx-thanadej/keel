@@ -83,7 +83,7 @@ func scanID(r pgx.Row) (Identity, error) {
 	return i, err
 }
 
-func record(ctx context.Context, tx pgx.Tx, tenant, typ, op, subject string, by activity.Actor, outcome activity.Outcome, detail string) error {
+func record(ctx context.Context, tx pgx.Tx, tenant string, typ activity.Type, op, subject string, by activity.Actor, outcome activity.Outcome, detail string) error {
 	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/breakglass", Type: typ, Subject: subject, Operation: op,
 		Kind: activity.Update, Actor: by, Outcome: outcome, StatusDetail: detail, Why: activity.Why{Reason: detail}})
 	return err
@@ -111,7 +111,7 @@ func (s Service) Register(ctx context.Context, in Identity, by activity.Actor) (
 			VALUES ($1, $2, $3, $4, $5, $6, true, $7, $8) RETURNING `+idCols, home, in.Provider, in.Account, in.PrincipalID, in.Name, in.Holder, by.UID, s.now())); err != nil {
 			return err
 		}
-		return record(ctx, tx, home, "keel.breakglass.registered", "RegisterBreakGlass", "breakglass/"+out.ID, by, activity.Success,
+		return record(ctx, tx, home, activity.BreakglassRegistered, "RegisterBreakGlass", "breakglass/"+out.ID, by, activity.Success,
 			fmt.Sprintf("%s in %s, held by %s", in.Name, in.Account, in.Holder))
 	})
 	return out, err
@@ -173,7 +173,7 @@ func (s Service) Drill(ctx context.Context, id, notes string, by activity.Actor)
 			WHERE tenant_id = current_tenant_id() AND fingerprint = $1 AND status = 'open'`, "breakglass_drill:"+id, now); err != nil {
 			return err
 		}
-		return record(ctx, tx, home, "keel.breakglass.drilled", "DrillBreakGlass", "breakglass/"+id, by, activity.Success, notes)
+		return record(ctx, tx, home, activity.BreakglassDrilled, "DrillBreakGlass", "breakglass/"+id, by, activity.Success, notes)
 	})
 }
 
@@ -200,7 +200,7 @@ func (s Service) PostMortem(ctx context.Context, useID, url string, by activity.
 				return err
 			}
 		}
-		return record(ctx, tx, home, "keel.breakglass.postmortem", "RecordPostMortem", "breakglass_use/"+useID, by, activity.Success, url)
+		return record(ctx, tx, home, activity.BreakglassPostmortem, "RecordPostMortem", "breakglass_use/"+useID, by, activity.Success, url)
 	})
 }
 
@@ -295,7 +295,7 @@ func (s Service) use(ctx context.Context, home string, id Identity, e Event) (in
 		if _, err := tx.Exec(ctx, `UPDATE breakglass_uses SET finding_id = $2 WHERE id = $1`, useID, finding); err != nil {
 			return err
 		}
-		return record(ctx, tx, home, "keel.breakglass.used", "DetectBreakGlass", "breakglass/"+id.ID, keelActor, activity.Failure,
+		return record(ctx, tx, home, activity.BreakglassUsed, "DetectBreakGlass", "breakglass/"+id.ID, keelActor, activity.Failure,
 			fmt.Sprintf("%s: %s from %s", id.Name, e.Name, e.SourceIP))
 	})
 	return n, err

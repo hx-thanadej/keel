@@ -79,7 +79,13 @@ type RetentionRun struct {
 	Classes []ClassRun `json:"classes"`
 }
 
-func retentionType(m Mode) string { return "keel.pdpa.retention." + string(m) }
+const retentionPrefix = "keel.pdpa.retention."
+
+// retentionType is the Activity type of a retention run in mode m; a mode nobody registered gives the zero Type,
+// which Record refuses.
+func retentionType(m Mode) activity.Type {
+	return activity.Lookup(retentionPrefix + string(m))
+}
 
 // RunRetention applies the schedule to every Tenant, one Activity per Tenant.
 func (s Service) RunRetention(ctx context.Context) ([]RetentionRun, error) {

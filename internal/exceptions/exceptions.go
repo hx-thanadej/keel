@@ -85,7 +85,7 @@ func scan(r pgx.Row) (Exception, error) {
 	return e, err
 }
 
-func record(ctx context.Context, tx pgx.Tx, tenant, id, typ, op string, kind activity.Kind, outcome activity.Outcome, by activity.Actor, detail string) error {
+func record(ctx context.Context, tx pgx.Tx, tenant, id string, typ activity.Type, op string, kind activity.Kind, outcome activity.Outcome, by activity.Actor, detail string) error {
 	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/exceptions", Type: typ, Subject: "exception/" + id, Operation: op,
 		Kind: kind, Actor: by, Outcome: outcome, Resources: []activity.Resource{{Type: "exception", UID: id}}, StatusDetail: detail, Why: activity.Why{Reason: detail}})
 	return err
@@ -124,7 +124,7 @@ func (s *Service) Create(ctx context.Context, tenant string, r Request, by activ
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, e.ID, "keel.exception.requested", "RequestException", activity.Create, activity.Success, by,
+		return record(ctx, tx, tenant, e.ID, activity.ExceptionRequested, "RequestException", activity.Create, activity.Success, by,
 			fmt.Sprintf("until %s: %s", r.ExpiresAt.UTC().Format(time.RFC3339), r.Reason))
 	})
 	return e, err
@@ -177,7 +177,7 @@ func (s *Service) decide(ctx context.Context, tenant, id, to, note string, by ac
 				return err
 			}
 		}
-		return record(ctx, tx, tenant, id, "keel.exception."+to, "DecideException", activity.Update, activity.Success, by, orDefault(note, to))
+		return record(ctx, tx, tenant, id, activity.Lookup("keel.exception."+to), "DecideException", activity.Update, activity.Success, by, orDefault(note, to))
 	})
 	return e, err
 }
@@ -197,7 +197,7 @@ func (s *Service) Revoke(ctx context.Context, tenant, id, note string, by activi
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, id, "keel.exception.revoked", "RevokeException", activity.Update, activity.Success, by, note)
+		return record(ctx, tx, tenant, id, activity.ExceptionRevoked, "RevokeException", activity.Update, activity.Success, by, note)
 	})
 	return e, err
 }
@@ -257,7 +257,7 @@ func (w *expireWorker) Work(ctx context.Context, job *river.Job[expireArgs]) err
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, a.Tenant, e.ID, "keel.exception.expired", "ExpireException", activity.Update, activity.Success, keelActor,
+		return record(ctx, tx, a.Tenant, e.ID, activity.ExceptionExpired, "ExpireException", activity.Update, activity.Success, keelActor,
 			fmt.Sprintf("expired; %d open Finding(s) count again at gates", tag.RowsAffected()))
 	})
 }

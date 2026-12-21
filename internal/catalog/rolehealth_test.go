@@ -81,7 +81,7 @@ func TestRoleHealthDerivesFromBillSync(t *testing.T) {
 			return err
 		}
 		for load, at := range map[string]time.Time{payerLoad: loadedAt, memberLoad: memberLoadedAt} {
-			if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tat, Source: "keel/cost", Type: "keel.cost.loaded", Subject: "cost_load/" + load,
+			if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tat, Source: "keel/cost", Type: activity.CostLoaded, Subject: "cost_load/" + load,
 				Operation: "LoadCosts", Kind: activity.Create, Actor: activity.Actor{Type: activity.ActorKeel, UID: "keel:cost"}, Outcome: activity.Success, Time: at}); err != nil {
 				return err
 			}

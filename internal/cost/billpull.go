@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hx-thanadej/keel/internal/activity"
 )
 
 // BillDetails pulls a payer's whole month of bill lines from a provider's
@@ -98,7 +100,7 @@ func (b *BillPull) run(ctx context.Context, home string, now func() time.Time, r
 		pulled, err := b.Details.MonthLines(ctx, b.BillingAccountID, p)
 		if errors.Is(err, ErrBillCurrency) {
 			title := fmt.Sprintf("%s bill pull blocked for %s %s: %v", b.Provider, b.BillingAccountID, month, err)
-			changed, err := bs.block(ctx, home, p, nil, title, "keel.cost.bill_currency_unknown", err, now())
+			changed, err := bs.block(ctx, home, p, nil, title, activity.CostBillCurrencyUnknown, err, now())
 			if err != nil {
 				return rep, nil, err
 			}

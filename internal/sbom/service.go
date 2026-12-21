@@ -66,7 +66,7 @@ func (s Service) Submit(ctx context.Context, tenant, release string, raw []byte,
 		if err := tx.SendBatch(ctx, b).Close(); err != nil {
 			return err
 		}
-		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/sbom", Type: "keel.release.sbom", Subject: "release/" + release,
+		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/sbom", Type: activity.ReleaseSBOM, Subject: "release/" + release,
 			Operation: "SubmitSBOM", Kind: activity.Create, Actor: by, Outcome: activity.Success,
 			Resources:    []activity.Resource{{Type: "release", UID: release}},
 			StatusDetail: fmt.Sprintf("%s %s from %s: %d components, %d minimum-element gaps", d.Format, d.SpecVersion, orNone(d.Tool), len(d.Components), len(d.Gaps))})

@@ -207,7 +207,7 @@ func (s Service) Upsert(ctx context.Context, tenant string, r Recommendation) (R
 			return err
 		}
 		changed = true
-		return record(ctx, tx, tenant, out.ID, "keel.recommendation.raised", "RaiseRecommendation", activity.Create, keelActor, title)
+		return record(ctx, tx, tenant, out.ID, activity.RecommendationRaised, "RaiseRecommendation", activity.Create, keelActor, title)
 	})
 	return out, changed, err
 }
@@ -246,7 +246,7 @@ func (s Service) decide(ctx context.Context, tenant, id, from, to, reason string
 				return err
 			}
 		}
-		return record(ctx, tx, tenant, id, "keel.recommendation."+to, "Decide", activity.Update, by, reason)
+		return record(ctx, tx, tenant, id, activity.Lookup("keel.recommendation."+to), "Decide", activity.Update, by, reason)
 	})
 	return out, err
 }
@@ -290,7 +290,7 @@ func (s Service) SetPR(ctx context.Context, tenant, id, url string, by activity.
 				return err
 			}
 		}
-		return record(ctx, tx, tenant, id, "keel.recommendation.pr_opened", "OpenPullRequest", activity.Update, by, url)
+		return record(ctx, tx, tenant, id, activity.RecommendationPROpened, "OpenPullRequest", activity.Update, by, url)
 	})
 }
 
@@ -304,7 +304,7 @@ func (s Service) Reopen(ctx context.Context, tenant, id, why string, by activity
 		if tag.RowsAffected() == 0 {
 			return ErrState
 		}
-		return record(ctx, tx, tenant, id, "keel.recommendation.reopened", "Reopen", activity.Update, by, why)
+		return record(ctx, tx, tenant, id, activity.RecommendationReopened, "Reopen", activity.Update, by, why)
 	})
 }
 
@@ -337,7 +337,7 @@ func resolveFinding(ctx context.Context, tx pgx.Tx, id, why string, at time.Time
 	return err
 }
 
-func record(ctx context.Context, tx pgx.Tx, tenant, id, typ, op string, kind activity.Kind, by activity.Actor, detail string) error {
+func record(ctx context.Context, tx pgx.Tx, tenant, id string, typ activity.Type, op string, kind activity.Kind, by activity.Actor, detail string) error {
 	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/rightsizing", Type: typ, Subject: "recommendation/" + id,
 		Operation: op, Kind: kind, Actor: by, Resources: []activity.Resource{{Type: "recommendation", UID: id}}, Outcome: activity.Success, StatusDetail: detail,
 		Why: activity.Why{Reason: detail}})
@@ -368,7 +368,7 @@ func (s Service) MarkApplied(ctx context.Context, tenant, id, note, prURL string
 		if err := resolveFinding(ctx, tx, finding, "applied: "+note, now); err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, id, "keel.recommendation.applied", "ApplyRecommendation", activity.Update, by, note)
+		return record(ctx, tx, tenant, id, activity.RecommendationApplied, "ApplyRecommendation", activity.Update, by, note)
 	})
 }
 

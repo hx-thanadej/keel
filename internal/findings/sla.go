@@ -85,7 +85,7 @@ func (s SLA) Run(ctx context.Context) (Result, error) {
 			}
 			for _, o := range late {
 				res.Overdue++
-				if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/findings", Type: "keel.finding.overdue", Subject: "finding/" + o.id,
+				if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/findings", Type: activity.FindingOverdue, Subject: "finding/" + o.id,
 					Operation: "FlagOverdue", Kind: activity.Update, Actor: keelActor, Outcome: activity.Failure,
 					Resources:    []activity.Resource{{Type: "finding", UID: o.id, OwnerTeam: o.team}},
 					StatusDetail: fmt.Sprintf("%s Finding past its due date %s: %s", o.severity, o.due, o.title)}); err != nil {

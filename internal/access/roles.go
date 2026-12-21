@@ -90,7 +90,7 @@ func scanRole(r pgx.Row) (Role, error) {
 
 func isProd(name string) bool { return name == "prod" || name == "production" || name == "prd" }
 
-func record(ctx context.Context, tx pgx.Tx, tenant, typ, op, subject string, kind activity.Kind, outcome activity.Outcome, by activity.Actor, detail string, res ...activity.Resource) error {
+func record(ctx context.Context, tx pgx.Tx, tenant string, typ activity.Type, op, subject string, kind activity.Kind, outcome activity.Outcome, by activity.Actor, detail string, res ...activity.Resource) error {
 	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/access", Type: typ, Subject: subject, Operation: op,
 		Kind: kind, Actor: by, Outcome: outcome, Resources: res, StatusDetail: detail, Why: activity.Why{Reason: detail}})
 	return err
@@ -136,7 +136,7 @@ func (s *Service) RequestRole(ctx context.Context, tenant, env, team, template s
 			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+roleCols, tenant, env, team, template, state, raw, by.UID)); err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, "keel.access.role_requested", "RequestRole", "access_role/"+r.ID, activity.Create, activity.Success, by,
+		return record(ctx, tx, tenant, activity.AccessRoleRequested, "RequestRole", "access_role/"+r.ID, activity.Create, activity.Success, by,
 			fmt.Sprintf("%s in %s: %s", template, envName, state), activity.Resource{Type: "access_role", UID: r.ID}, activity.Resource{Type: "team", UID: team})
 	})
 	if err != nil || r.State != "active" || r.RoleConfiguration != nil {
@@ -169,7 +169,7 @@ func (s *Service) DecideRole(ctx context.Context, tenant, id string, approve boo
 		if r, err = scanRole(tx.QueryRow(ctx, `UPDATE access_roles SET state = $2, decided_by = $3, decided_at = now() WHERE id = $1 RETURNING `+roleCols, id, state, by.UID)); err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, "keel.access.role_decided", "DecideRole", "access_role/"+id, activity.Update, activity.Success, by, cur.Template+": "+state,
+		return record(ctx, tx, tenant, activity.AccessRoleDecided, "DecideRole", "access_role/"+id, activity.Update, activity.Success, by, cur.Template+": "+state,
 			activity.Resource{Type: "access_role", UID: id})
 	})
 	if err != nil || r.State != "active" {

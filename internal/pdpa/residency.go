@@ -171,7 +171,7 @@ func (s Service) CheckResidency(ctx context.Context, tenant string) (ResidencyRu
 			}
 			detail += "; not checked: " + strings.Join(names, ", ")
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/pdpa", Type: "keel.pdpa.residency.checked", Subject: "tenant/" + tenant,
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/pdpa", Type: activity.PDPAResidencyChecked, Subject: "tenant/" + tenant,
 			Operation: "CheckResidency", Kind: activity.Read, Actor: keelActor, Outcome: outcome, Time: now, StatusDetail: detail})
 		return err
 	})

@@ -78,7 +78,7 @@ type Why struct {
 type Activity struct {
 	TenantID     string
 	Source       string // producing module or adapter, e.g. "keel/catalog"
-	Type         string // e.g. "keel.project.created"
+	Type         Type   // e.g. ProjectCreated
 	Subject      string
 	Operation    string // API operation, e.g. "CreateProject"
 	Kind         Kind
@@ -99,7 +99,7 @@ func (a Activity) Validate() error {
 		return errors.New("activity: tenant id required")
 	case a.Source == "":
 		return errors.New("activity: source required")
-	case a.Type == "":
+	case a.Type.IsZero():
 		return errors.New("activity: type required")
 	case a.Operation == "":
 		return errors.New("activity: operation required")
@@ -166,7 +166,7 @@ func Envelope(id string, a Activity) ([]byte, error) {
 		SpecVersion:     "1.0",
 		ID:              id,
 		Source:          a.Source,
-		Type:            a.Type,
+		Type:            a.Type.String(),
 		Subject:         a.Subject,
 		Time:            a.Time.UTC().Format(time.RFC3339Nano),
 		DataContentType: "application/json",

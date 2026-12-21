@@ -252,7 +252,7 @@ func TestCrossTenantIsolationEveryRoute(t *testing.T) {
 		if _, err := tx.Exec(t.Context(), `INSERT INTO pdpa_settings (tenant_id, data_regions, legal_hold, updated_at, updated_by) VALUES ($1, '{victim-region-1}', 'victim-legal-hold', now(), 'user:victim')`, a); err != nil {
 			return err
 		}
-		if _, err := activity.Record(t.Context(), tx, activity.Activity{TenantID: a, Source: "keel/pdpa", Type: "keel.pdpa.retention.dry_run", Subject: "tenant/" + a, Operation: "ApplyRetention",
+		if _, err := activity.Record(t.Context(), tx, activity.Activity{TenantID: a, Source: "keel/pdpa", Type: activity.PDPARetentionDryRun, Subject: "tenant/" + a, Operation: "ApplyRetention",
 			Kind: activity.Read, Actor: activity.Actor{Type: activity.ActorKeel, UID: "keel:pdpa"}, Outcome: activity.Success, Time: time.Now(), StatusDetail: "victim-retention-detail"}); err != nil {
 			return err
 		}

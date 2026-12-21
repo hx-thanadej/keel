@@ -223,7 +223,7 @@ func recordSync(ctx context.Context, st *store.Store, r syncRun) error {
 		if next.State == RunBlocked || next.State == RunFailed {
 			outcome = activity.Failure
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: r.tenant, Source: "keel/cost", Type: "keel.cost.bill_sync_changed",
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: r.tenant, Source: "keel/cost", Type: activity.CostBillSyncChanged,
 			Subject: "bill_sync/" + r.provider + "/" + r.account, Operation: "SyncBills", Kind: activity.Read, Actor: actor,
 			Outcome: outcome, StatusDetail: describeSync(next, r), Time: r.at})
 		return err

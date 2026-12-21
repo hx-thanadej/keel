@@ -44,7 +44,7 @@ func (e *env) record(t *testing.T, n int) {
 	for i := 0; i < n; i++ {
 		err := e.s.InTenant(context.Background(), e.tenant, func(tx pgx.Tx) error {
 			_, err := activity.Record(context.Background(), tx, activity.Activity{
-				TenantID: e.tenant, Source: "test", Type: "test.event", Operation: "Test", Kind: activity.Create,
+				TenantID: e.tenant, Source: "test", Type: activity.ForTest("test.event"), Operation: "Test", Kind: activity.Create,
 				Actor: activity.Actor{Type: activity.ActorKeel, UID: "keel:test"}, Outcome: activity.Success,
 			})
 			return err

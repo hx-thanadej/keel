@@ -250,7 +250,7 @@ func scan(r pgx.Row) (Connection, error) {
 	return c, nil
 }
 
-func record(ctx context.Context, tx pgx.Tx, tenant string, c Connection, typ, op string, kind activity.Kind, by activity.Actor, outcome activity.Outcome, detail string) error {
+func record(ctx context.Context, tx pgx.Tx, tenant string, c Connection, typ activity.Type, op string, kind activity.Kind, by activity.Actor, outcome activity.Outcome, detail string) error {
 	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/connections", Type: typ, Subject: "cloud_connection/" + c.ID,
 		Operation: op, Kind: kind, Actor: by, Outcome: outcome, StatusDetail: detail,
 		Resources: []activity.Resource{{Type: "cloud_connection", UID: c.ID}}})
@@ -314,7 +314,7 @@ func (s Service) Create(ctx context.Context, in Input, by activity.Actor) (Conne
 			}
 			return err
 		}
-		return record(ctx, tx, home, out, "keel.cloud_connection.created", "CreateCloudConnection", activity.Create, by, activity.Success, describe(out))
+		return record(ctx, tx, home, out, activity.CloudConnectionCreated, "CreateCloudConnection", activity.Create, by, activity.Success, describe(out))
 	})
 	return out, err
 }
@@ -358,7 +358,7 @@ func (s Service) Update(ctx context.Context, id string, ch Change, by activity.A
 			return err
 		}
 		if out.Name != was.Name || out.PayerUIN != was.PayerUIN || out.DefaultRegion != was.DefaultRegion || out.OrgRegion != was.OrgRegion || out.MemberRole != was.MemberRole {
-			if err := record(ctx, tx, home, out, "keel.cloud_connection.updated", "UpdateCloudConnection", activity.Update, by, activity.Success,
+			if err := record(ctx, tx, home, out, activity.CloudConnectionUpdated, "UpdateCloudConnection", activity.Update, by, activity.Success,
 				describe(out)+"; was "+describe(was)); err != nil {
 				return err
 			}
@@ -376,7 +376,7 @@ func (s Service) Update(ctx context.Context, id string, ch Change, by activity.A
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, home, out, "keel.cloud_connection.keys_rotated", "RotateCloudConnectionKeys", activity.Update, by, activity.Success,
+		return record(ctx, tx, home, out, activity.CloudConnectionKeysRotated, "RotateCloudConnectionKeys", activity.Update, by, activity.Success,
 			fmt.Sprintf("secret id %s replaced by %s", was.SecretID, out.SecretID))
 	})
 	return out, err
@@ -392,7 +392,7 @@ func (s Service) Delete(ctx context.Context, id string, by activity.Actor) error
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, home, was, "keel.cloud_connection.deleted", "DeleteCloudConnection", activity.Delete, by, activity.Success, describe(was))
+		return record(ctx, tx, home, was, activity.CloudConnectionDeleted, "DeleteCloudConnection", activity.Delete, by, activity.Success, describe(was))
 	})
 }
 
@@ -450,7 +450,7 @@ func (s Service) Test(ctx context.Context, id string, by activity.Actor) (Connec
 		if !res.OK {
 			outcome = activity.Failure
 		}
-		return record(ctx, tx, home, c, "keel.cloud_connection.tested", "TestCloudConnection", activity.Read, by, outcome, res.Detail)
+		return record(ctx, tx, home, c, activity.CloudConnectionTested, "TestCloudConnection", activity.Read, by, outcome, res.Detail)
 	})
 	return c, err
 }
@@ -551,7 +551,7 @@ func (s Service) Prepare(ctx context.Context) error {
 			if _, err := tx.Exec(ctx, `UPDATE cloud_connections SET secret_id_sealed = $2, secret_key_sealed = $3 WHERE id = $1`, r.id, sealedID, sealedKey); err != nil {
 				return err
 			}
-			if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: *home, Source: "keel/connections", Type: "keel.cloud_connection.resealed",
+			if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: *home, Source: "keel/connections", Type: activity.CloudConnectionResealed,
 				Subject: "cloud_connection/" + r.id, Operation: "ResealCloudConnection", Kind: activity.Update,
 				Actor: activity.Actor{Type: activity.ActorKeel, UID: "keel:connections"}, Outcome: activity.Success,
 				StatusDetail: "resealed under the current KEEL_SECRETS_KEY"}); err != nil {

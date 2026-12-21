@@ -104,7 +104,7 @@ func (s Service) Record(ctx context.Context, tenant string, in Statement, by act
 			}
 			resolved = tag.RowsAffected()
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/vex", Type: "keel.vex.recorded", Subject: "service/" + in.ServiceID,
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/vex", Type: activity.VEXRecorded, Subject: "service/" + in.ServiceID,
 			Operation: "RecordVEX", Kind: activity.Create, Actor: by, Outcome: activity.Success,
 			Resources:    []activity.Resource{{Type: "service", UID: in.ServiceID}, {Type: "vex_statement", UID: out.ID}},
 			StatusDetail: fmt.Sprintf("%s %s; %d Finding(s) resolved", in.Vulnerability, in.Status, resolved)})

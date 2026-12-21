@@ -171,7 +171,7 @@ func (c Creator) register(ctx context.Context, r *flow.Run) (string, error) {
 		if err != nil {
 			return err
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: r.Tenant, Source: "keel/templates", Type: "keel.service.created", Subject: "service/" + id,
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: r.Tenant, Source: "keel/templates", Type: activity.ServiceCreated, Subject: "service/" + id,
 			Operation: "CreateService", Kind: activity.Create, Actor: keelActor, Outcome: activity.Success,
 			Resources:    []activity.Resource{{Type: "service", UID: id, OwnerTeam: r.Str("team_id")}},
 			StatusDetail: fmt.Sprintf("%s from template %s@%.12s", repoURL, r.Str("template"), r.Out("template", "version")),

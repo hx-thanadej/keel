@@ -38,7 +38,7 @@ func (s *Service) CreateTenant(ctx context.Context, p auth.Principal, slug, name
 			return err
 		}
 		_, err := activity.Record(ctx, tx, activity.Activity{
-			TenantID: id, Source: "keel/catalog", Type: "keel.tenant.created", Subject: "tenant/" + id,
+			TenantID: id, Source: "keel/catalog", Type: activity.TenantCreated, Subject: "tenant/" + id,
 			Operation: "CreateTenant", Kind: activity.Create, Actor: actorOf(p),
 			Resources: []activity.Resource{{Type: "tenant", UID: id}},
 			Why:       activity.Why{Reason: why}, Outcome: activity.Success, StatusDetail: d.String(),
@@ -67,7 +67,7 @@ func (s *Service) CreateTeam(ctx context.Context, p auth.Principal, tenantID, sl
 	}
 	t := Team{TenantID: tenantID, Slug: slug, Name: name}
 	err := s.do(ctx, p, write{action: "team.create", res: authz.Resource{Type: "team", TenantID: tenantID},
-		actType: "keel.team.created", operation: "CreateTeam", kind: activity.Create, why: why},
+		actType: activity.TeamCreated, operation: "CreateTeam", kind: activity.Create, why: why},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `INSERT INTO teams (tenant_id, slug, name) VALUES ($1, $2, $3) RETURNING id::text`, tenantID, slug, name).Scan(&t.ID)
 			return t.ID, err
@@ -100,7 +100,7 @@ func (s *Service) CreateProject(ctx context.Context, p auth.Principal, tenantID,
 	}
 	var pr Project
 	err := s.do(ctx, p, write{action: "project.create", res: authz.Resource{Type: "project", TenantID: tenantID, TeamID: teamID},
-		actType: "keel.project.created", operation: "CreateProject", kind: activity.Create, why: why},
+		actType: activity.ProjectCreated, operation: "CreateProject", kind: activity.Create, why: why},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `INSERT INTO projects (tenant_id, team_id, slug, name) VALUES ($1, $2, $3, $4) RETURNING `+projectCols,
 				tenantID, teamID, slug, name).Scan(&pr.ID, &pr.TenantID, &pr.TeamID, &pr.Slug, &pr.Name, &pr.ArchivedAt)
@@ -137,7 +137,7 @@ func (s *Service) SetTenantCurrency(ctx context.Context, p auth.Principal, tenan
 	}
 	var t Tenant
 	err := s.do(ctx, p, write{action: "tenant.update", res: authz.Resource{Type: "tenant", ID: tenantID, TenantID: tenantID},
-		actType: "keel.tenant.currency_changed", operation: "SetTenantCurrency", kind: activity.Update, why: why + " → " + currency},
+		actType: activity.TenantCurrencyChanged, operation: "SetTenantCurrency", kind: activity.Update, why: why + " → " + currency},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `UPDATE tenants SET currency = $2 WHERE id = $1 RETURNING id::text, slug, name, is_home, created_at`, tenantID, currency).
 				Scan(&t.ID, &t.Slug, &t.Name, &t.IsHome, &t.CreatedAt)
@@ -153,7 +153,7 @@ func (s *Service) SetTenantTimeZone(ctx context.Context, p auth.Principal, tenan
 	}
 	var t Tenant
 	err := s.do(ctx, p, write{action: "tenant.update", res: authz.Resource{Type: "tenant", ID: tenantID, TenantID: tenantID},
-		actType: "keel.tenant.time_zone_changed", operation: "SetTenantTimeZone", kind: activity.Update, why: why + " → " + zone},
+		actType: activity.TenantTimeZoneChanged, operation: "SetTenantTimeZone", kind: activity.Update, why: why + " → " + zone},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `UPDATE tenants SET time_zone = $2 WHERE id = $1 RETURNING id::text, slug, name, is_home, created_at`, tenantID, zone).
 				Scan(&t.ID, &t.Slug, &t.Name, &t.IsHome, &t.CreatedAt)
@@ -215,7 +215,7 @@ func (s *Service) SetCodeScanningSource(ctx context.Context, p auth.Principal, t
 		}
 		// The count is the Activity's point, so it is recorded here rather than through do.
 		_, err = activity.Record(ctx, tx, activity.Activity{
-			TenantID: tenantID, Source: "keel/catalog", Type: "keel.service.code_scanning_source_changed",
+			TenantID: tenantID, Source: "keel/catalog", Type: activity.ServiceCodeScanningSourceChanged,
 			Subject: "service/" + id, Operation: w.operation, Kind: w.kind, Actor: actorOf(p),
 			Resources: []activity.Resource{{Type: "service", UID: id, OwnerTeam: sv.TeamID}},
 			Why:       activity.Why{Reason: why}, Outcome: activity.Success,
@@ -255,7 +255,7 @@ func (s *Service) RenameProject(ctx context.Context, p auth.Principal, tenantID,
 	if name == "" {
 		return Project{}, invalid("name is required")
 	}
-	return s.mutateProject(ctx, p, tenantID, id, "project.update", "keel.project.updated", "UpdateProject", activity.Update, why,
+	return s.mutateProject(ctx, p, tenantID, id, "project.update", activity.ProjectUpdated, "UpdateProject", activity.Update, why,
 		`UPDATE projects SET name = $2 WHERE id = $1 RETURNING `+projectCols, name)
 }
 
@@ -265,7 +265,7 @@ func (s *Service) SetConfigRepo(ctx context.Context, p auth.Principal, tenantID,
 	if repo != "" && !configRepoRe.MatchString(repo) {
 		return Project{}, invalid("config_repo must be owner/name")
 	}
-	return s.mutateProject(ctx, p, tenantID, id, "project.update", "keel.project.config_repo_changed", "SetConfigRepo", activity.Update, fmt.Sprintf("%s (config_repo=%s)", why, repo),
+	return s.mutateProject(ctx, p, tenantID, id, "project.update", activity.ProjectConfigRepoChanged, "SetConfigRepo", activity.Update, fmt.Sprintf("%s (config_repo=%s)", why, repo),
 		`UPDATE projects SET config_repo = $2 WHERE id = $1 RETURNING `+projectCols, repo)
 }
 
@@ -273,11 +273,11 @@ var configRepoRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // ArchiveProject hides a Project from lists. Nothing is deleted.
 func (s *Service) ArchiveProject(ctx context.Context, p auth.Principal, tenantID, id, why string) (Project, error) {
-	return s.mutateProject(ctx, p, tenantID, id, "project.archive", "keel.project.archived", "ArchiveProject", activity.Update, why,
+	return s.mutateProject(ctx, p, tenantID, id, "project.archive", activity.ProjectArchived, "ArchiveProject", activity.Update, why,
 		`UPDATE projects SET archived_at = coalesce(archived_at, now()) WHERE id = $1 RETURNING `+projectCols)
 }
 
-func (s *Service) mutateProject(ctx context.Context, p auth.Principal, tenantID, id, action, actType, op string, kind activity.Kind, why, sql string, args ...any) (Project, error) {
+func (s *Service) mutateProject(ctx context.Context, p auth.Principal, tenantID, id, action string, actType activity.Type, op string, kind activity.Kind, why, sql string, args ...any) (Project, error) {
 	team, err := s.projectTeam(ctx, tenantID, id)
 	if err != nil {
 		return Project{}, err
@@ -305,7 +305,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, p auth.Principal, tenan
 	}
 	var e Environment
 	err = s.do(ctx, p, write{action: "environment.create", res: authz.Resource{Type: "environment", TenantID: tenantID, ProjectID: projectID, TeamID: team},
-		actType: "keel.environment.created", operation: "CreateEnvironment", kind: activity.Create, why: why},
+		actType: activity.EnvironmentCreated, operation: "CreateEnvironment", kind: activity.Create, why: why},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `INSERT INTO environments (tenant_id, project_id, name) VALUES ($1, $2, $3) RETURNING `+envCols,
 				tenantID, projectID, name).Scan(&e.ID, &e.TenantID, &e.ProjectID, &e.Name, &e.WasteCleanup, &e.ArchivedAt)
@@ -336,7 +336,7 @@ func (s *Service) ArchiveEnvironment(ctx context.Context, p auth.Principal, tena
 	}
 	var e Environment
 	err = s.do(ctx, p, write{action: "environment.archive", res: authz.Resource{Type: "environment", ID: id, TenantID: tenantID, ProjectID: projectID, TeamID: team},
-		actType: "keel.environment.archived", operation: "ArchiveEnvironment", kind: activity.Update, why: why},
+		actType: activity.EnvironmentArchived, operation: "ArchiveEnvironment", kind: activity.Update, why: why},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `UPDATE environments SET archived_at = coalesce(archived_at, now()) WHERE id = $1 AND project_id = $2 RETURNING `+envCols, id, projectID).
 				Scan(&e.ID, &e.TenantID, &e.ProjectID, &e.Name, &e.WasteCleanup, &e.ArchivedAt)
@@ -354,7 +354,7 @@ func (s *Service) SetWasteCleanup(ctx context.Context, p auth.Principal, tenantI
 	}
 	var e Environment
 	err = s.do(ctx, p, write{action: "environment.update", res: authz.Resource{Type: "environment", ID: id, TenantID: tenantID, ProjectID: projectID, TeamID: team},
-		actType: "keel.environment.waste_cleanup_changed", operation: "SetWasteCleanup", kind: activity.Update, why: fmt.Sprintf("%s (waste_cleanup=%v)", why, on)},
+		actType: activity.EnvironmentWasteCleanupChanged, operation: "SetWasteCleanup", kind: activity.Update, why: fmt.Sprintf("%s (waste_cleanup=%v)", why, on)},
 		func(tx pgx.Tx) (string, error) {
 			var name string
 			if err := tx.QueryRow(ctx, `SELECT name FROM environments WHERE id = $1 AND project_id = $2`, id, projectID).Scan(&name); err != nil {
@@ -384,7 +384,7 @@ func (s *Service) SetPromotionPath(ctx context.Context, p auth.Principal, tenant
 	}
 	var e Environment
 	err = s.do(ctx, p, write{action: action, res: authz.Resource{Type: "environment", ID: id, TenantID: tenantID, ProjectID: projectID, TeamID: team},
-		actType: "keel.environment.promotion_path_changed", operation: "SetPromotionPath", kind: activity.Update, why: fmt.Sprintf("%s (order=%v approval=%v)", why, derefInt(order), derefBool(requiresApproval))},
+		actType: activity.EnvironmentPromotionPathChanged, operation: "SetPromotionPath", kind: activity.Update, why: fmt.Sprintf("%s (order=%v approval=%v)", why, derefInt(order), derefBool(requiresApproval))},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `UPDATE environments SET promotion_order = CASE WHEN $3 THEN $4 ELSE promotion_order END,
 					requires_approval = coalesce($5, requires_approval)
@@ -435,7 +435,7 @@ func (s *Service) CreateCloudAccount(ctx context.Context, p auth.Principal, tena
 	}
 	var a CloudAccount
 	err := s.do(ctx, p, write{action: "cloud_account.create", res: authz.Resource{Type: "cloud_account", TenantID: tenantID},
-		actType: "keel.cloud_account.created", operation: "CreateCloudAccount", kind: activity.Create, why: why},
+		actType: activity.CloudAccountCreated, operation: "CreateCloudAccount", kind: activity.Create, why: why},
 		func(tx pgx.Tx) (string, error) {
 			if !p.Home {
 				var keelRuns bool
@@ -471,7 +471,7 @@ func (s *Service) ListCloudAccounts(ctx context.Context, p auth.Principal, tenan
 func (s *Service) ArchiveCloudAccount(ctx context.Context, p auth.Principal, tenantID, id, why string) (CloudAccount, error) {
 	var a CloudAccount
 	err := s.do(ctx, p, write{action: "cloud_account.archive", res: authz.Resource{Type: "cloud_account", ID: id, TenantID: tenantID},
-		actType: "keel.cloud_account.archived", operation: "ArchiveCloudAccount", kind: activity.Update, why: why},
+		actType: activity.CloudAccountArchived, operation: "ArchiveCloudAccount", kind: activity.Update, why: why},
 		func(tx pgx.Tx) (string, error) {
 			err := tx.QueryRow(ctx, `UPDATE cloud_accounts SET archived_at = coalesce(archived_at, now()) WHERE id = $1 RETURNING `+accountCols, id).
 				Scan(&a.ID, &a.TenantID, &a.EnvironmentID, &a.Provider, &a.ExternalID, &a.Name, &a.Ownership, &a.ReadOnlyRole, &a.ArchivedAt)
@@ -489,7 +489,7 @@ func (s *Service) ArchiveCloudAccount(ctx context.Context, p auth.Principal, ten
 func (s *Service) UnarchiveCloudAccount(ctx context.Context, p auth.Principal, tenantID, id, why string) (CloudAccount, error) {
 	var a CloudAccount
 	err := s.do(ctx, p, write{action: "cloud_account.unarchive", res: authz.Resource{Type: "cloud_account", ID: id, TenantID: tenantID},
-		actType: "keel.cloud_account.unarchived", operation: "UnarchiveCloudAccount", kind: activity.Update, why: why},
+		actType: activity.CloudAccountUnarchived, operation: "UnarchiveCloudAccount", kind: activity.Update, why: why},
 		func(tx pgx.Tx) (string, error) {
 			if err := tx.QueryRow(ctx, `SELECT `+accountCols+` FROM cloud_accounts WHERE id = $1 FOR UPDATE`, id).
 				Scan(&a.ID, &a.TenantID, &a.EnvironmentID, &a.Provider, &a.ExternalID, &a.Name, &a.Ownership, &a.ReadOnlyRole, &a.ArchivedAt); err != nil {

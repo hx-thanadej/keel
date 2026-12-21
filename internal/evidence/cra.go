@@ -146,7 +146,7 @@ func (c CRA) Run(ctx context.Context) (int, error) {
 					continue // the clock started earlier
 				}
 				raised++
-				if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/cra", Type: "keel.cra.clock_started", Subject: "service/" + h.service,
+				if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/cra", Type: activity.CRAClockStarted, Subject: "service/" + h.service,
 					Operation: "StartCRAClock", Kind: activity.Create, Actor: craActor, Outcome: activity.Success,
 					StatusDetail: fmt.Sprintf("%s in %s: 24h/72h/14d from %s", h.cve, h.slug, aware.Format(time.RFC3339))}); err != nil {
 					return err

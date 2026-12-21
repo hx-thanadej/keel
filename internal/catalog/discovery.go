@@ -27,7 +27,7 @@ type DiscoveredAccount struct {
 // Only the home Tenant can run discovery.
 func (s *Service) Discover(ctx context.Context, p auth.Principal, tenantID string, src discovery.Source) ([]DiscoveredAccount, error) {
 	err := s.do(ctx, p, write{action: "cloud_account.discover", res: authz.Resource{Type: "discovered_account", TenantID: tenantID},
-		actType: "keel.cloud_accounts.discovered", operation: "DiscoverAccounts", kind: activity.Update, why: "discover " + src.Provider()},
+		actType: activity.CloudAccountsDiscovered, operation: "DiscoverAccounts", kind: activity.Update, why: "discover " + src.Provider()},
 		func(tx pgx.Tx) (string, error) {
 			var home bool
 			if err := tx.QueryRow(ctx, `SELECT is_home FROM tenants WHERE id = $1`, tenantID).Scan(&home); err != nil {

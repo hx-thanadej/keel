@@ -19,7 +19,7 @@ func sample(tenant string) activity.Activity {
 	return activity.Activity{
 		TenantID:  tenant,
 		Source:    "keel/catalog",
-		Type:      "keel.project.created",
+		Type:      activity.ProjectCreated,
 		Subject:   "project/tat-crm",
 		Operation: "CreateProject",
 		Kind:      activity.Create,
@@ -88,7 +88,7 @@ func TestEnvelopeIsCloudEventWithOCSFAPIActivity(t *testing.T) {
 func TestValidate(t *testing.T) {
 	cases := map[string]func(*activity.Activity){
 		"no tenant":    func(a *activity.Activity) { a.TenantID = "" },
-		"no type":      func(a *activity.Activity) { a.Type = "" },
+		"no type":      func(a *activity.Activity) { a.Type = activity.Type{} },
 		"no source":    func(a *activity.Activity) { a.Source = "" },
 		"no actor":     func(a *activity.Activity) { a.Actor = activity.Actor{} },
 		"bad actor":    func(a *activity.Activity) { a.Actor.Type = "robot" },
@@ -201,7 +201,7 @@ func TestListFilters(t *testing.T) {
 	two := sample(a)
 	two.Actor.UID = "pipeline:run-9"
 	two.Actor.Type = activity.ActorPipeline
-	two.Type = "keel.release.created"
+	two.Type = activity.ReleaseCreated
 	record(t, s, one)
 	record(t, s, two)
 

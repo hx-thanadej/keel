@@ -144,7 +144,7 @@ func (v Vendor) register(ctx context.Context, r *flow.Run) (string, error) {
 			r.Tenant, r.Str("environment_id"), v.Org.Provider(), external, r.Str("account_name")).Scan(&id); err != nil {
 			return err
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: r.Tenant, Source: "keel/vending", Type: "keel.cloud_account.created", Subject: "cloud_account/" + id,
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: r.Tenant, Source: "keel/vending", Type: activity.CloudAccountCreated, Subject: "cloud_account/" + id,
 			Operation: "VendCloudAccount", Kind: activity.Create, Actor: keelActor, Outcome: activity.Success,
 			Resources:    []activity.Resource{{Type: "cloud_account", UID: id}, {Type: "environment", UID: r.Str("environment_id")}},
 			StatusDetail: fmt.Sprintf("%s account %s (%s)", v.Org.Provider(), external, r.Str("account_name")), Why: activity.Why{Reason: "vending flow " + r.ID}})

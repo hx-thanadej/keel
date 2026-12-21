@@ -41,9 +41,9 @@ func Bootstrap(ctx context.Context, s *store.Store, in BootstrapInput) (string, 
 			return fmt.Errorf("admin group: %w", err)
 		}
 		for _, a := range []activity.Activity{
-			{Type: "keel.tenant.created", Subject: "tenant/" + home, Operation: "Bootstrap"},
-			{Type: "keel.identity_provider.created", Subject: "identity_provider/" + idp, Operation: "Bootstrap"},
-			{Type: "keel.idp_group_role.created", Subject: "identity_provider/" + idp, Operation: "Bootstrap", StatusDetail: in.AdminGroup + " → platform_admin"},
+			{Type: activity.TenantCreated, Subject: "tenant/" + home, Operation: "Bootstrap"},
+			{Type: activity.IdentityProviderCreated, Subject: "identity_provider/" + idp, Operation: "Bootstrap"},
+			{Type: activity.IDPGroupRoleCreated, Subject: "identity_provider/" + idp, Operation: "Bootstrap", StatusDetail: in.AdminGroup + " → platform_admin"},
 		} {
 			a.TenantID, a.Source, a.Kind, a.Actor, a.Outcome = home, "keel/bootstrap", activity.Create, actor, activity.Success
 			if _, err := activity.Record(ctx, tx, a); err != nil {
