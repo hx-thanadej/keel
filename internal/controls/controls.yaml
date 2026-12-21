@@ -153,7 +153,7 @@ controls:
   - {framework: ISO27001, id: "8.21", title: "Security of network services", covered_by: [], gap_reason: "No network Policy"}
   - {framework: ISO27001, id: "8.22", title: "Segregation of networks", covered_by: [], gap_reason: "No network Policy"}
   - {framework: ISO27001, id: "8.23", title: "Web filtering", covered_by: [], gap_reason: "Endpoint fleet is outside Keel"}
-  - {framework: ISO27001, id: "8.24", title: "Use of cryptography", covered_by: [], gap_reason: "Releases are signed (keel-release@1), but no Policy covers encryption or key management"}
+  - {framework: ISO27001, id: "8.24", title: "Use of cryptography", covered_by: [], gap_reason: "Releases are signed, but no Policy covers encryption or key management"}
   - {framework: ISO27001, id: "8.25", title: "Secure development life cycle", covered_by: [keel-github@1, keel-scans@1, keel-release@1, keel-promotion@1], findings: [github_governance, vulnerability, sast, code_scan, secret, iac, workflow]}
   - {framework: ISO27001, id: "8.26", title: "Application security requirements", covered_by: [], gap_reason: "Security requirements are written by each Team; no Policy checks them"}
   - {framework: ISO27001, id: "8.27", title: "Secure system architecture and engineering principles", covered_by: [], gap_reason: "Architecture review is outside Keel"}

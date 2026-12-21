@@ -1,6 +1,8 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import emitted from './emitted.json'
-import { costBasis, count, findingKind, fingerprintName, flowKind, humanize, labelled, plainText, policyName, providerName, roleName, severity, stateLabel, subjectName } from '../labels'
+import { costBasis, count, findingKind, fingerprintName, deniedActions, flowKind, humanize, labelled, plainText, policyName, providerName, roleName, severity, stateLabel, subjectName } from '../labels'
 import { actorName, activityCategory, describeActivity, activityTypes } from '../activityLabels'
 import { date, dateTime } from '../fmt'
 
@@ -165,7 +167,39 @@ describe('Activity sentences', () => {
 
   it('reads a denied write of any action', () => {
     expect(describeActivity({ type: 'keel.project.create.denied', actor_uid: 'user:a@b.co' }).sentence).toBe('a@b.co was not allowed to create a project')
-    expect(describeActivity({ type: 'keel.budget.denied', actor_uid: 'user:a@b.co' }).sentence).toBe('a@b.co was not allowed to budget')
+    expect(describeActivity({ type: 'keel.evidence.export.denied', actor_uid: 'user:a@b.co' }).sentence).toBe('a@b.co was not allowed to export compliance evidence')
+    expect(describeActivity({ type: 'keel.vex.record.denied', actor_uid: 'user:a@b.co' }).sentence).toBe('a@b.co was not allowed to record a vulnerability exploitability statement')
+    // an action with no phrase yet reads as its words in quotes, never as broken grammar
+    expect(describeActivity({ type: 'keel.budget.denied', actor_uid: 'user:a@b.co' }).sentence).toBe('a@b.co was refused permission for “budget”')
+    expect(describeActivity({ type: 'keel.widget.frob.denied', actor_uid: 'user:a@b.co' }).sentence).toBe('a@b.co was refused permission for “widget frob”')
+  })
+
+  // The policy names every action; each one that writes is a denied sentence a person can read in Activity (#265).
+  const policy = readFileSync('../internal/authz/policy.rego', 'utf8')
+  const writes = [...new Set([...policy.matchAll(/"([a-z_]+\.[a-z_.]+)"/g)].map((m) => m[1]))].filter((a) => !/\.(read|read_unallocated)$/.test(a))
+
+  it.each(writes)('policy action %s has a denied sentence', (action) => {
+    expect(deniedActions, `add a phrase for ${action} in deniedActions (web/src/labels.ts)`).toHaveProperty(action)
+  })
+
+  it('has no phrase for an action the policy no longer has', () => {
+    expect(Object.keys(deniedActions).filter((a) => !writes.includes(a))).toEqual([])
+  })
+
+  const sentences = [
+    ...Object.keys(activityTypes),
+    ...Object.keys(deniedActions).map((a) => `keel.${a}.denied`),
+    'keel.budget.denied',
+    'keel.widget.frob.denied',
+  ].map((type) => ({ type, phrase: describeActivity({ type, actor_uid: 'user:a@b.co' }).phrase }))
+
+  it.each(sentences)('reads as English: $type', ({ phrase: sentence }) => {
+    expect(sentence).not.toMatch(/\b[Aa] [aeiou]/) // "a evidence"
+    expect(sentence).not.toMatch(/\b[Aa]n [^aeiouh“]/i) // "an project"
+    expect(sentence).not.toMatch(/\b[a-z]+_[a-z]+\b|\b[a-z]+\.[a-z]+\b/) // raw words with a dot or underscore
+    expect(sentence).not.toMatch(/\b(\w+) \1\b/i) // a doubled word
+    expect(sentence).not.toMatch(/\ban? (evidence|information|breakglass|vex)\b/i) // the nouns once made into "an evidence" or "a vex"
+    expect(sentence).not.toMatch(/\s{2,}|^\s|\s$/)
   })
 })
 

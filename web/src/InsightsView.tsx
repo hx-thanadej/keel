@@ -15,7 +15,7 @@ import {
 } from './api'
 import { actorName } from './activityLabels'
 import { monthLabel } from './fmt'
-import { humanize } from './labels'
+import { failingCheck, humanize } from './labels'
 
 const message = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to do that here.' : (e as Error).message)
 const loadMessage = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to see this here.' : (e as Error).message)
@@ -223,7 +223,7 @@ function Scorecards({ report }: { report: ScorecardReport | null }) {
                     {c.score}
                     {trend}
                   </td>
-                  <td>{failing.length === 0 ? 'all pass' : failing.map((x) => `${x.name} (${x.why ?? x.control})`).join('; ')}</td>
+                  <td>{failing.length === 0 ? 'all pass' : failing.map(failingCheck).join('; ')}</td>
                 </tr>
               )
             })}

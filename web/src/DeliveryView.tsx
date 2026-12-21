@@ -4,7 +4,7 @@ import { count, flowKind, plainText, policyName, stateLabel, subjectName } from 
 import { date, exactTime, number, relativeTime } from './fmt'
 import { Field, FormStatus } from './Field'
 import { useFieldErrors } from './useFieldErrors'
-import { ListHeading, Pager, SummaryStrip } from './ListParts'
+import { ListHeading, Pager, RawError, SummaryStrip } from './ListParts'
 import { pageInfo, pageNumber, paginate, useQueryState } from './listQuery'
 import { groupReleases } from './releaseGroups'
 import { api, delivery, ApiError, type Decision, type Environment, type Flow, type Project, type Promotion, type PromotionPage, type Release, type ReleasePage, type ServiceEntry, type Template } from './api'
@@ -204,7 +204,7 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
                 {svc(p.service_id)?.slug ?? 'release'} {p.version} → {env(p.environment_id)?.name ?? 'environment'}
               </strong>
               {p.decision.reasons.length > 0 && <span className="meta">Denied: {plainText(p.decision.reasons.join('; '))}</span>}
-              {p.error && <span className="meta">{p.error}</span>}
+              {p.error && <RawError lead="This promotion hit an error." raw={p.error} />}
               {p.pr_url && (
                 <a className="action-link" href={p.pr_url} target="_blank" rel="noopener noreferrer">
                   Pull request
@@ -254,7 +254,7 @@ function RunCard({ tenantId, flow, version, names, onRetry }: { tenantId: string
           {f.steps.map((s) => `${s.name} ${s.state === 'succeeded' ? '✓' : s.state === 'failed' ? '✕' : s.state === 'running' ? '…' : '·'}`).join('  ')}
         </span>
       )}
-      {f.error && <span className="meta">Stopped at {f.error}</span>}
+      {f.error && <RawError lead="This run stopped because a step failed." raw={f.error} />}
       {f.state === 'failed' && (
         <button className="link" onClick={() => onRetry(f)}>
           Retry from the failed step
