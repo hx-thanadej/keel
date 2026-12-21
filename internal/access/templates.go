@@ -25,7 +25,7 @@ var Templates = map[string]Template{
 	"deployer": {Name: "deployer", Description: "Kubernetes and registry operations for releases", Write: true, MaxHours: 4,
 		Actions: []string{"tke:*", "tcr:*", "clb:Describe*", "monitor:*", "cls:*"}},
 	"operator": {Name: "operator", Description: "Operate compute, networking and storage", Write: true, MaxHours: 2,
-		Actions: []string{"cvm:*", "cbs:*", "clb:*", "tke:*", "vpc:*", "monitor:*", "cls:*"}},
+		Actions: []string{"cvm:*", "clb:*", "tke:*", "vpc:*", "monitor:*", "cls:*"}},
 }
 
 // PolicyDocument is the template's CAM policy (the account's Permission

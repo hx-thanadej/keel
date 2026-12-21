@@ -111,3 +111,16 @@ func TestCheckReportsRolesOutsideTheBoundary(t *testing.T) {
 	}
 	storetest.ClockedFindings(t, s, "permission_boundary")
 }
+
+// Tencent CAM has no cbs service prefix: disk actions are cvm: actions, and
+// CAM rejects a policy that names cbs: ("Invalid service prefix in action").
+func TestDocumentUsesOnlyServicePrefixesCAMKnows(t *testing.T) {
+	for _, prod := range []bool{false, true} {
+		if d := boundary.Document(prod); strings.Contains(d, `"cbs:`) {
+			t.Fatalf("prod=%v names a cbs: action: %s", prod, d)
+		}
+	}
+	if d := boundary.Document(true); !strings.Contains(d, "cvm:TerminateDisks") {
+		t.Fatalf("production boundary must deny cvm:TerminateDisks: %s", d)
+	}
+}

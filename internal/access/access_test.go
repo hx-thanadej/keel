@@ -133,3 +133,15 @@ func TestRoleEligibility(t *testing.T) {
 		t.Fatalf("unknown template: %v", err)
 	}
 }
+
+// CAM has no cbs service prefix (disk actions are cvm: actions); a template
+// that names one is rejected when its policy is created.
+func TestTemplatesUseOnlyServicePrefixesCAMKnows(t *testing.T) {
+	for name, tmpl := range access.Templates {
+		for _, a := range tmpl.Actions {
+			if strings.HasPrefix(a, "cbs:") {
+				t.Errorf("template %s names %s; Tencent CAM has no cbs prefix", name, a)
+			}
+		}
+	}
+}

@@ -18,7 +18,7 @@ const Version = "keel-boundary@1"
 const PolicyName = "keel_permission_boundary"
 
 // Services a Project may use at all. Anything else is outside the boundary.
-var Services = []string{"cvm", "cbs", "clb", "vpc", "tke", "tcr", "cos", "cdb", "postgres", "redis", "ckafka", "cls", "monitor", "ssm", "kms", "scf", "apigateway", "tag", "sts", "dnspod", "ssl", "waf", "antiddos"}
+var Services = []string{"cvm", "clb", "vpc", "tke", "tcr", "cos", "cdb", "postgres", "redis", "ckafka", "cls", "monitor", "ssm", "kms", "scf", "apigateway", "tag", "sts", "dnspod", "ssl", "waf", "antiddos"}
 
 // Document renders the boundary for an Environment.
 func Document(prod bool) string {
@@ -34,7 +34,7 @@ func Document(prod bool) string {
 	if prod {
 		// Production: destructive and data-exfiltrating actions need break-glass.
 		statements = append(statements, map[string]any{"effect": "deny", "action": []string{
-			"cvm:TerminateInstances", "cbs:TerminateDisks", "cos:DeleteBucket", "cos:PutBucketACL", "cos:PutBucketPolicy",
+			"cvm:TerminateInstances", "cvm:TerminateDisks", "cos:DeleteBucket", "cos:PutBucketACL", "cos:PutBucketPolicy",
 			"tke:DeleteCluster", "cdb:IsolateDBInstance", "cdb:OfflineIsolatedInstances", "postgres:IsolateDBInstances", "redis:DestroyPrepaidInstance",
 			"kms:ScheduleKeyDeletion", "kms:DisableKey", "ssm:DeleteSecret",
 		}, "resource": []string{"*"}})
