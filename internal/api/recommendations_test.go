@@ -2,9 +2,12 @@ package api_test
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hx-thanadej/keel/internal/api"
+	"github.com/hx-thanadej/keel/internal/apply"
+	"github.com/hx-thanadej/keel/internal/apply/applytest"
 	"github.com/hx-thanadej/keel/internal/auth"
 	"github.com/hx-thanadej/keel/internal/authz"
 	"github.com/hx-thanadej/keel/internal/catalog"
@@ -60,4 +63,50 @@ func TestRecommendationsAPI(t *testing.T) {
 	}
 	st, body = viewer.do("GET", "/v1/tenants/"+tat+"/savings?project=nope", nil)
 	mustStatus(t, st, 400, body)
+}
+
+// The approve path that opens a pull request (#267): the endpoint, its permission check and the answer, in front
+// of a fake GitHub App installation. Without the App configured the answer says so instead of failing quietly.
+func TestRecommendationApplyOpensAPullRequestThroughTheEndpoint(t *testing.T) {
+	w := applytest.New(t, map[string]string{"k8s/prod/api.yaml": applytest.Deploy}, "https://github.com/hx/tat-crm")
+	az, _ := authz.New()
+	router := func(applier *apply.Applier) client {
+		srv := httptest.NewServer(api.NewRouter(api.Info{}, api.Deps{Auth: headerAuth{}, Catalog: catalog.New(w.Store, az),
+			Rightsize: &api.RightsizeDeps{Authz: az, Service: rightsize.Service{Store: w.Store}, Applier: applier}}))
+		t.Cleanup(srv.Close)
+		return client{t: t, url: srv.URL}
+	}
+	as := func(c client, role string) client {
+		return c.as(auth.Principal{Subject: "user:e@harmonyx.co", Kind: auth.KindHuman, TenantID: "x", Home: true, Bindings: []auth.Binding{{Role: role, TenantID: w.Tenant}}})
+	}
+	path := "/v1/tenants/" + w.Tenant + "/recommendations/" + w.Rec + "/apply"
+
+	st, body := as(router(nil), auth.RoleEngineer).do("POST", path, map[string]any{})
+	mustStatus(t, st, 400, body)
+	if msg, _ := body["error"].(string); !strings.Contains(msg, "GitHub App") {
+		t.Fatalf("a missing App should say so: %v", body)
+	}
+
+	c := router(&w.Applier)
+	st, body = as(c, auth.RoleTenantViewer).do("POST", path, map[string]any{})
+	mustStatus(t, st, 403, body)
+	if len(w.GH.PRs) != 0 {
+		t.Fatal("a viewer opened a pull request")
+	}
+
+	st, body = as(c, auth.RoleEngineer).do("POST", path, map[string]any{})
+	mustStatus(t, st, 200, body)
+	if body["pr_url"] != "https://github.com/hx/tat-crm/pull/1" || len(w.GH.PRs) != 1 {
+		t.Fatalf("answer %v, pull requests %d", body, len(w.GH.PRs))
+	}
+	if got := w.GH.Branches["keel/rightsize-"+w.Rec[len(w.Rec)-8:]]["k8s/prod/api.yaml"]; !strings.Contains(got, "cpu: 410m") {
+		t.Fatalf("the pull request does not carry the change:\n%s", got)
+	}
+
+	// Pressing the button twice opens one pull request.
+	st, body = as(c, auth.RoleEngineer).do("POST", path, map[string]any{})
+	mustStatus(t, st, 200, body)
+	if body["pr_url"] != "https://github.com/hx/tat-crm/pull/1" || len(w.GH.PRs) != 1 {
+		t.Fatalf("second press: %v, pull requests %d", body, len(w.GH.PRs))
+	}
 }
