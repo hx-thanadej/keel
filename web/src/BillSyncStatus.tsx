@@ -159,7 +159,7 @@ export function BillSyncSection({ tenantId }: { tenantId: string }) {
     <section id="bill-sync" aria-labelledby="bill-sync-title" className="sync">
       <h2 id="bill-sync-title">Bill sync</h2>
       {failed && <p className="muted">Bill sync status couldn't be loaded. Reload the page to try again.</p>}
-      {!statuses && !failed && <p className="muted">Loading bill sync status…</p>}
+      {!statuses && !failed && <p className="muted" role="status">Loading bill sync status…</p>}
       {statuses && (
         <StatusBoundary>
           <BillSyncPanel statuses={statuses} />

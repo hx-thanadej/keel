@@ -592,7 +592,8 @@ describe('Activity', () => {
     expect(widest).toBe(50)
     expect(screen.getByText('Showing events 1,201 to 1,227, newest first')).toBeTruthy()
     expect(feedRows()).toHaveLength(27)
-  })
+    // 24 clicks, each re-drawing 50 rows in jsdom: about 3 s alone, and on a busy CI runner it has taken over 5 s (the default).
+  }, 30_000)
 
   it('goes back to newer events, and starts again from the newest when a filter changes', async () => {
     open('activity')

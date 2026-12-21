@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { TableRegion } from './TableRegion'
 import { compactNumber, money, monthLabel } from './fmt'
 
 type Point = { start: string; budget: string; actual: string }
@@ -54,13 +55,12 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
         </button>
       </div>
       {table ? (
-        <div className="table-wrap">
-          <table className="data-table">
+        <TableRegion label={`Actual spend versus budget per ${unit}`}>
             <thead>
               <tr>
-                <th>{unit === 'day' ? 'Day' : 'Month'}</th>
-                <th>Budget ({currency})</th>
-                <th>Actual ({currency})</th>
+                <th scope="col">{unit === 'day' ? 'Day' : 'Month'}</th>
+                <th scope="col">Budget ({currency})</th>
+                <th scope="col">Actual ({currency})</th>
               </tr>
             </thead>
             <tbody>
@@ -72,11 +72,10 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </TableRegion>
       ) : (
         <>
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" onMouseLeave={() => setHover(null)}>
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Actual spend versus budget per ${unit}. Show table lists every value.`} onMouseLeave={() => setHover(null)}>
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--baseline)' : 'var(--gridline)'} strokeWidth={1} vectorEffect="non-scaling-stroke" />
@@ -111,7 +110,7 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
               ) : null,
             )}
             {series.map((p, i) => (
-              <rect key={p.start} x={x(i) - band / 2} y={M.top} width={band} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${label(p)}: actual ${money(p.actual, currency)}, budget ${money(p.budget, currency)}`} />
+              <rect key={p.start} x={x(i) - band / 2} y={M.top} width={band} height={ih} fill="transparent" onMouseEnter={() => setHover(i)} aria-hidden="true" />
             ))}
           </svg>
           {hover !== null && (

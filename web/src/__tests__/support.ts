@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import axe from 'axe-core'
 import type { Principal } from '../api'
 
 export const home = 'h-1'
@@ -117,4 +118,32 @@ export function promotionsEndpoint<P extends { state: string; requested_at: stri
     const { limit, offset } = window_(u)
     return { items: rows.slice(offset, offset + limit), total: rows.length, counts: tally(all, (p) => p.state), limit, offset }
   }
+}
+
+/** What axe's heading-order rule reports for the page now showing: a heading level skipped on the way down (h1 straight to h3). */
+export async function headingOrderViolations(): Promise<string[]> {
+  const result = await axe.run(document.documentElement, { runOnly: ['heading-order'], resultTypes: ['violations'] })
+  return result.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(' ')} ${n.html}`))
+}
+
+const FOCUSABLE = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex]:not([tabindex^="-"])'
+
+/**
+ * Markup mistakes a screen reader trips on that axe 4 no longer reports or that jsdom cannot judge:
+ * two elements with one id (axe retired its duplicate-id rules), a focusable control hidden from assistive tech with
+ * aria-hidden (a keyboard user lands on something that is not announced), and an error notice that is not an alert.
+ */
+export function domProblems(root: ParentNode = document): string[] {
+  const out: string[] = []
+  const seen = new Map<string, number>()
+  for (const el of root.querySelectorAll('[id]')) seen.set(el.id, (seen.get(el.id) ?? 0) + 1)
+  for (const [id, n] of seen) if (n > 1) out.push(`id "${id}" is used ${n} times`)
+  for (const el of root.querySelectorAll('[aria-hidden="true"]')) {
+    const hit = el.matches(FOCUSABLE) ? el : el.querySelector(FOCUSABLE)
+    if (hit) out.push(`aria-hidden hides a focusable <${hit.tagName.toLowerCase()}> ${hit.textContent?.trim().slice(0, 30)}`)
+  }
+  for (const el of root.querySelectorAll('.notice.error')) {
+    if (el.getAttribute('role') !== 'alert' && !el.hasAttribute('aria-live')) out.push(`error notice "${el.textContent?.slice(0, 40)}" has neither role="alert" nor aria-live`)
+  }
+  return out
 }

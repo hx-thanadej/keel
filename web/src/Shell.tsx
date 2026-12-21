@@ -14,12 +14,14 @@ import { InsightsView } from './InsightsView'
 import { ComplianceView } from './ComplianceView'
 import { ConnectionsView } from './ConnectionsView'
 
+import { setTheme, storedTheme, themes, type Theme } from './theme'
 import { GettingStarted } from './GettingStarted'
 import { groups, parseRoute, routeHref, tabLabel, useHash, type Tab } from './nav'
 
 export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => void }) {
   const [tenants, setTenants] = useState<Tenant[]>([])
   const [menuOpen, setMenuOpen] = useState(false)
+  const [theme, setThemeState] = useState<Theme>(storedTheme)
   const menuButton = useRef<HTMLButtonElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const route = parseRoute(useHash())
@@ -65,6 +67,23 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
           {actorName(me.subject)}
           {me.mfa ? ' · MFA' : ''}
         </span>
+        <label className="theme">
+          <span className="muted">Theme</span>
+          <select
+            value={theme}
+            onChange={(e) => {
+              const next = e.target.value as Theme
+              setThemeState(next)
+              setTheme(next)
+            }}
+          >
+            {themes.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
         <button className="link" onClick={signOut}>
           Sign out
         </button>

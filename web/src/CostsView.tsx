@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { TableRegion } from './TableRegion'
 import { finops, type DailyCost } from './api'
 import { money } from './fmt'
 import { Breakdown } from './Breakdown'
@@ -56,13 +57,13 @@ export function CostsView({ tenantId }: { tenantId: string }) {
       )}
       {rows && rows.length === 0 && <NoCostsForMonth key={month} tenantId={tenantId} month={month} />}
       {totals.length > 0 && (
-        <div className="card table-wrap">
-          <table className="data-table">
+        <div className="card">
+          <TableRegion label="Spend by project, environment and provider">
             <thead>
               <tr>
-                <th>Project · Environment · Provider</th>
-                <th>Billed</th>
-                <th>Effective</th>
+                <th scope="col">Project · Environment · Provider</th>
+                <th scope="col">Billed</th>
+                <th scope="col">Effective</th>
               </tr>
             </thead>
             <tbody>
@@ -74,7 +75,7 @@ export function CostsView({ tenantId }: { tenantId: string }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TableRegion>
           <p className="muted" style={{ fontSize: '0.85em' }}>
             Billed is what the invoice shows; effective spreads prepaid purchases over their term. Amounts are in the provider’s billing currency.
           </p>

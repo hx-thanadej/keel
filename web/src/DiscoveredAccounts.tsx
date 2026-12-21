@@ -162,8 +162,8 @@ export function DiscoveredAccounts({ home, targets, onRegistered }: { home: Tena
         </div>
       )}
 
-      {load.state === 'loading' && <p className="muted">Loading discovered accounts…</p>}
-      {load.state === 'error' && <p className="notice error">Could not load discovered accounts. {load.message}</p>}
+      {load.state === 'loading' && <p className="muted" role="status">Loading discovered accounts…</p>}
+      {load.state === 'error' && <p className="notice error" role="alert">Could not load discovered accounts. {load.message}</p>}
       {load.state === 'ready' && accounts.length === 0 && <p className="muted">Keel hasn’t looked for accounts yet. Choose Discover to list the accounts in your organisation; nothing is registered until you say so.</p>}
       {load.state === 'ready' && accounts.length > 0 && open.length === 0 && <p className="muted">Every discovered account is registered. Run discovery again after you add accounts in your cloud console.</p>}
 
@@ -200,11 +200,11 @@ export function DiscoveredAccounts({ home, targets, onRegistered }: { home: Tena
           <label className="select-all">
             <input type="checkbox" checked={allOn} onChange={(ev) => setSelected(ev.target.checked ? new Set(open.map(keyOf)) : new Set())} /> Select all
           </label>
-          <ul className="discovered-list">
+          <div className="discovered-list">
             {open.map((a) => (
               <DiscoveredRow key={keyOf(a)} account={a} draft={draftOf(a)} selected={selected.has(keyOf(a))} client={ownership === 'client'} onToggle={(on) => toggle(keyOf(a), on)} onEdit={(patch) => edit(a, patch)} />
             ))}
-          </ul>
+          </div>
           {accounts.length > open.length && <p className="muted">{plural(accounts.length - open.length, 'account')} found earlier {accounts.length - open.length === 1 ? 'is' : 'are'} already registered and not shown.</p>}
 
           <button className="primary" type="submit" disabled={chosen.length === 0 || busy !== null}>
@@ -218,7 +218,7 @@ export function DiscoveredAccounts({ home, targets, onRegistered }: { home: Tena
 
 function TeamPicker({ org, teams, choice, onChange }: { org: string; teams: Team[] | null; choice: TeamChoice; onChange: (c: TeamChoice) => void }) {
   const selectId = useId()
-  if (teams === null) return <p className="muted">Loading teams…</p>
+  if (teams === null) return <p className="muted" role="status">Loading teams…</p>
   const newTeam = (
     <label>
       New team name
@@ -252,7 +252,7 @@ function DiscoveredRow({ account: a, draft, selected, client, onToggle, onEdit }
   const nameId = useId()
   const hintId = useId()
   return (
-    <li role="group" aria-labelledby={nameId} className={selected ? 'selected' : undefined}>
+    <div role="group" aria-labelledby={nameId} className={selected ? 'selected' : undefined}>
       <label className="pick">
         <input type="checkbox" checked={selected} onChange={(ev) => onToggle(ev.target.checked)} aria-label={`Select ${a.name}`} />
         <span>
@@ -286,7 +286,7 @@ function DiscoveredRow({ account: a, draft, selected, client, onToggle, onEdit }
       <p id={hintId} className="muted hint">
         {a.suggestion ? 'Keel suggested this from the account name; change it if it’s wrong.' : 'Keel couldn’t guess from the name. Leave both blank to register it without an environment (shared tooling, logging or billing), or type where it belongs.'}
       </p>
-    </li>
+    </div>
   )
 }
 

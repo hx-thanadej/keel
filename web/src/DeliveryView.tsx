@@ -206,7 +206,7 @@ export function DeliveryView({ tenantId }: { tenantId: string }) {
               {p.decision.reasons.length > 0 && <span className="meta">Denied: {plainText(p.decision.reasons.join('; '))}</span>}
               {p.error && <span className="meta">{p.error}</span>}
               {p.pr_url && (
-                <a href={p.pr_url} target="_blank" rel="noopener noreferrer">
+                <a className="action-link" href={p.pr_url} target="_blank" rel="noopener noreferrer">
                   Pull request
                 </a>
               )}
