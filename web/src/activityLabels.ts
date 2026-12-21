@@ -1,4 +1,4 @@
-import { humanize } from './labels'
+import { deniedActions, humanize } from './labels'
 
 /**
  * What each Activity type means, as the end of a sentence that starts with who did it:
@@ -196,16 +196,12 @@ export function actorName(uid: string): string {
   return uid
 }
 
-const article = (noun: string) => (/^[aeiou]/i.test(noun) ? 'an' : 'a')
-
-/** A write the policy refused is recorded as `keel.<noun>.<verb>.denied`. */
+/** A write the policy refused is recorded as `keel.<noun>.<verb>.denied`; the phrase comes from the table of actions, never from the words. */
 function denied(type: string): string | undefined {
   const m = /^keel\.(.+)\.denied$/.exec(type)
   if (!m) return undefined
-  const [noun, verb] = m[1].split('.')
-  if (!verb) return `was not allowed to ${humanize(noun).toLowerCase()}`
-  const thing = humanize(noun === 'tenant' ? 'organisation' : noun).toLowerCase()
-  return `was not allowed to ${humanize(verb).toLowerCase()} ${article(thing)} ${thing}`
+  const action = deniedActions[m[1]]
+  return action ? `was not allowed to ${action}` : `was refused permission for “${humanize(m[1].replace(/\./g, ' ')).toLowerCase()}”`
 }
 
 export type Described = { sentence: string; phrase: string; category: string }

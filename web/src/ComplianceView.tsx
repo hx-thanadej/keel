@@ -15,7 +15,7 @@ import {
   type RetentionMode,
 } from './api'
 import { dateTime } from './fmt'
-import { count, enforcementPoint, policyName, severity } from './labels'
+import { count, enforcementPoint, plainText, policyName, severity } from './labels'
 import { NoMatches } from './ListParts'
 import { useQueryState } from './listQuery'
 
@@ -98,7 +98,7 @@ export function ComplianceView({ tenantId, canConfigure, onOpenFinding }: { tena
 }
 
 const statusOf = (c: ControlView) => (c.gap ? { cls: 'critical', text: '✕ Gap' } : { cls: 'good', text: '✓ Covered' })
-const gapReason = (c: ControlView) => c.gap_reason ?? (c.gap ? 'Mapped to a Keel policy that has not covered any Service yet' : '')
+const gapReason = (c: ControlView) => plainText(c.gap_reason ?? (c.gap ? 'Mapped to a Keel policy that has not covered any Service yet' : ''))
 
 function OpenFindings({ open, onOpen }: { open: ControlView['open_findings']; onOpen: (id: string) => void }) {
   if (open.count === 0) return <>None open</>

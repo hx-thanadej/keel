@@ -3,6 +3,7 @@ package controls_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -420,6 +421,21 @@ func TestControlsLinkOnlyTheFindingKindsThatFitThem(t *testing.T) {
 	} {
 		if slices.Contains(kinds[pair[0]], pair[1]) {
 			t.Errorf("%s should not link %s Findings: %v", pair[0], pair[1], kinds[pair[0]])
+		}
+	}
+}
+
+// A gap reason is shown to a person as it is written (#265): no policy ids or
+// code in it, because the portal cannot tell a phrase from an identifier.
+func TestGapReasonsReadAsPlainSentences(t *testing.T) {
+	r, err := controls.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := regexp.MustCompile("`|@[0-9]+|keel-[a-z]+")
+	for _, c := range r.Controls {
+		if c.GapReason != "" && raw.MatchString(c.GapReason) {
+			t.Errorf("control %s %s: gap reason %q names an identifier; say it in words", c.Framework, c.ID, c.GapReason)
 		}
 	}
 }

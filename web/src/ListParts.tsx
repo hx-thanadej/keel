@@ -80,3 +80,16 @@ export function SummaryStrip({ label, items }: { label: string; items: { text: s
     </ul>
   )
 }
+
+/** What went wrong in a sentence, with the system's own text one click away for whoever needs it. */
+export function RawError({ lead, raw }: { lead: string; raw: string }) {
+  return (
+    <span className="meta">
+      {lead}
+      <details className="raw">
+        <summary>Details</summary>
+        <span className="mono">{raw}</span>
+      </details>
+    </span>
+  )
+}
