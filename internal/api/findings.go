@@ -112,50 +112,77 @@ var findingOrder = map[string]string{
 	"due":      "due_at NULLS LAST, " + byUrgency + ", id",
 }
 
+// findingOrderReverse is each findingOrder turned inside out: every term flipped, with NULLS LAST becoming NULLS
+// FIRST. The order stays total, so reading a list backwards from its end gives the same rows as reading it forwards.
+var findingOrderReverse = map[string]string{
+	"":         reverseUrgency + ", id DESC",
+	"urgent":   reverseUrgency + ", id DESC",
+	"severity": reverseSeverity + ", id DESC",
+	"age":      "first_seen_at DESC, " + reverseUrgency + ", id DESC",
+	"due":      "due_at DESC NULLS FIRST, " + reverseUrgency + ", id DESC",
+}
+
+const (
+	reverseUrgency  = `(status = 'open' AND due_at < $5) ASC, array_position(ARRAY['critical','high','medium','low'], severity) DESC, due_at DESC NULLS FIRST, last_seen_at ASC`
+	reverseSeverity = `array_position(ARRAY['critical','high','medium','low'], severity) DESC, (status = 'open' AND due_at < $5) ASC, due_at DESC NULLS FIRST, last_seen_at ASC`
+)
+
 func queryFindings(ctx context.Context, tx pgx.Tx, fq findingQuery, now time.Time) (findingPage, error) {
 	page := findingPage{Limit: fq.limit, Offset: fq.offset, Counts: findingCounts{
 		Severity: map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0}, Kind: map[string]int{}, Status: map[string]int{"open": 0, "resolved": 0}}}
-	rows, err := tx.Query(ctx, `SELECT `+findingCols+` FROM findings WHERE `+findingWhere+` ORDER BY `+findingOrder[fq.sort]+` LIMIT $7 OFFSET $8`,
-		fq.status, fq.kind, fq.owner, fq.overdue, now, fq.severity, fq.limit, fq.offset)
+	// One scan counts every facet. Each facet ignores its own filter and obeys the others, so the table is grouped by
+	// all three and the facets are added up from the groups, which is a few dozen rows however many Findings there are.
+	rows, err := tx.Query(ctx, `SELECT severity, kind, status, count(*) FROM findings WHERE `+findingWhere+` GROUP BY 1, 2, 3`, "all", "", fq.owner, fq.overdue, now, "")
+	if err != nil {
+		return page, err
+	}
+	for rows.Next() {
+		var severity, kind, status string
+		var n int
+		if err := rows.Scan(&severity, &kind, &status, &n); err != nil {
+			rows.Close()
+			return page, err
+		}
+		okStatus, okKind, okSeverity := fq.status == "all" || status == fq.status, fq.kind == "" || kind == fq.kind, fq.severity == "" || severity == fq.severity
+		if okStatus && okKind {
+			page.Counts.Severity[severity] += n
+		}
+		if okStatus && okSeverity {
+			page.Counts.Kind[kind] += n
+		}
+		if okKind && okSeverity {
+			page.Counts.Status[status] += n
+		}
+		if okStatus && okKind && okSeverity {
+			page.Total += n
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return page, err
+	}
+	// Past the middle of the list a page is cheaper read from the end: skipping 49,980 rows means sorting all of
+	// them, while taking 20 from the far end keeps only 20 in memory.
+	order, limit, offset, backwards := findingOrder[fq.sort], fq.limit, fq.offset, false
+	if fq.offset > page.Total/2 && fq.offset < page.Total {
+		backwards = true
+		order = findingOrderReverse[fq.sort]
+		limit = min(fq.limit, page.Total-fq.offset)
+		offset = page.Total - fq.offset - limit
+	}
+	rows, err = tx.Query(ctx, `SELECT `+findingCols+` FROM findings WHERE `+findingWhere+` ORDER BY `+order+` LIMIT $7 OFFSET $8`,
+		fq.status, fq.kind, fq.owner, fq.overdue, now, fq.severity, limit, offset)
 	if err != nil {
 		return page, err
 	}
 	if page.Items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Finding]); err != nil {
 		return page, err
 	}
+	if backwards {
+		slices.Reverse(page.Items)
+	}
 	if page.Items == nil {
 		page.Items = []Finding{}
-	}
-	// One count per facet, each with its own filter switched off.
-	facet := func(column string, into map[string]int, status, kind, severity string) error {
-		rows, err := tx.Query(ctx, `SELECT `+column+`, count(*) FROM findings WHERE `+findingWhere+` GROUP BY 1`, status, kind, fq.owner, fq.overdue, now, severity)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var key string
-			var n int
-			if err := rows.Scan(&key, &n); err != nil {
-				return err
-			}
-			into[key] = n
-		}
-		return rows.Err()
-	}
-	if err := facet("severity", page.Counts.Severity, fq.status, fq.kind, ""); err != nil {
-		return page, err
-	}
-	if err := facet("kind", page.Counts.Kind, fq.status, "", fq.severity); err != nil {
-		return page, err
-	}
-	if err := facet("status", page.Counts.Status, "all", fq.kind, fq.severity); err != nil {
-		return page, err
-	}
-	for sev, n := range page.Counts.Severity {
-		if fq.severity == "" || fq.severity == sev {
-			page.Total += n
-		}
 	}
 	return page, nil
 }

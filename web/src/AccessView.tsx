@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { accessApi, api, finops, ApiError, type AccessGrant, type AccessRole, type AccessTemplate, type CloudAccount, type Environment, type Finding, type Team } from './api'
+import { accessApi, api, finops, ApiError, type AccessGrant, type AccessRole, type AccessTemplate, type CloudAccount, type Environment, type Finding, type FindingPage, type Team } from './api'
 import { actorName } from './activityLabels'
-import { amountsIn } from './fmt'
+import { amountsIn, number } from './fmt'
 import { Moment } from './Moment'
 import { REASON_MIN } from './Dialog'
 import { useDialog } from './useDialog'
@@ -21,6 +21,8 @@ export function AccessView({ tenantId }: { tenantId: string }) {
   const [envs, setEnvs] = useState<Environment[]>([])
   const [teams, setTeams] = useState<Team[]>([])
   const [standing, setStanding] = useState<Finding[]>([])
+  const [standingTotal, setStandingTotal] = useState(0)
+  const [moreBusy, setMoreBusy] = useState(false)
   const [accounts, setAccounts] = useState<CloudAccount[]>([])
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
@@ -30,7 +32,7 @@ export function AccessView({ tenantId }: { tenantId: string }) {
   useEffect(() => {
     let stale = false
     const ok = <T,>(p: Promise<T>, fallback: T) => p.catch(() => fallback)
-    Promise.all([ok(accessApi.templates(tenantId), []), ok(accessApi.roles(tenantId), []), ok(accessApi.grants(tenantId), []), ok(accessApi.teams(tenantId), []), ok(api.projects(tenantId), []), ok(finops.findings(tenantId, { kind: 'standing_access' }).then((page) => page.items), []), ok(api.cloudAccounts(tenantId), [])])
+    Promise.all([ok(accessApi.templates(tenantId), []), ok(accessApi.roles(tenantId), []), ok(accessApi.grants(tenantId), []), ok(accessApi.teams(tenantId), []), ok(api.projects(tenantId), []), ok(finops.findings(tenantId, { kind: 'standing_access' }), { items: [] as Finding[], total: 0 } as Pick<FindingPage, 'items' | 'total'>), ok(api.cloudAccounts(tenantId), [])])
       .then(async ([ts, rs, gs, tm, ps, fs, cas]) => {
         const es = (await Promise.all(ps.map((p) => ok(api.environments(tenantId, p.id), [])))).flat()
         if (stale) return
@@ -40,7 +42,8 @@ export function AccessView({ tenantId }: { tenantId: string }) {
         setTeams(tm)
         setEnvs(es)
         setAccounts(cas)
-        setStanding(fs)
+        setStanding(fs.items)
+        setStandingTotal(fs.total)
       })
       .catch((e: Error) => !stale && setError(e.message))
     return () => {
@@ -50,6 +53,18 @@ export function AccessView({ tenantId }: { tenantId: string }) {
 
   const again = () => setReload((n) => n + 1)
   /** Runs a change and reloads; answers whether it went through, so a form can say so. */
+  const showMoreStanding = async () => {
+    setMoreBusy(true)
+    try {
+      const page = await finops.findings(tenantId, { kind: 'standing_access', offset: standing.length })
+      setStanding((cur) => [...cur, ...page.items.filter((f) => !cur.some((c) => c.id === f.id))])
+      setStandingTotal(page.total)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setMoreBusy(false)
+    }
+  }
   const act = async (fn: () => Promise<unknown>) => {
     try {
       await fn()
@@ -104,6 +119,14 @@ export function AccessView({ tenantId }: { tenantId: string }) {
               <strong>{amountsIn(f.title)}</strong>
             </article>
           ))}
+          {standing.length < standingTotal && (
+            <p className="muted" role="status">
+              Showing {number(standing.length)} of {number(standingTotal)} standing-access findings.{' '}
+              <button type="button" className="link" disabled={moreBusy} onClick={showMoreStanding}>
+                {moreBusy ? 'Loading…' : 'Show more'}
+              </button>
+            </p>
+          )}
         </>
       )}
 

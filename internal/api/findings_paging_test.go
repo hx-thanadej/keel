@@ -56,8 +56,10 @@ func pagedSetup(t *testing.T) pagedEnv {
 	cat.Now = storetest.Clock()
 	srv := httptest.NewServer(api.NewRouter(api.Info{}, api.Deps{Auth: headerAuth{}, Catalog: cat, Authz: az}))
 	t.Cleanup(srv.Close)
-	const open = `INSERT INTO findings (tenant_id, kind, fingerprint, severity, title, first_seen_at)
-		SELECT $1, ($3::text[])[i % 3 + 1], 'f' || i, ($4::text[])[i % 12 + 1], 'Finding ' || i, $2::timestamptz - make_interval(days => i % 40)
+	// last_seen_at varies too, so every term of the sort order, not only the id, decides some pair of rows.
+	const open = `INSERT INTO findings (tenant_id, kind, fingerprint, severity, title, first_seen_at, last_seen_at)
+		SELECT $1, ($3::text[])[i % 3 + 1], 'f' || i, ($4::text[])[i % 12 + 1], 'Finding ' || i, $2::timestamptz - make_interval(days => i % 40),
+			$2::timestamptz - make_interval(mins => i % 11)
 		FROM generate_series(1, $5) i`
 	if err := s.InTenant(t.Context(), tat, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(t.Context(), open, tat, cat.Now(), pagedKinds, pagedSeverities, pagedOpen); err != nil {
@@ -375,5 +377,37 @@ func TestFindingsRejectsBadPagingParameters(t *testing.T) {
 	body := e.get(t, e.viewer, e.tat, url.Values{"limit": {"100000"}})
 	if num(t, body["limit"]) != 200 || len(items(t, body)) != 200 {
 		t.Fatalf("limit above the maximum is served as the maximum: %v rows, limit %v", len(items(t, body)), body["limit"])
+	}
+}
+
+// Pages past the middle of a list are read from its far end (#267). A filtered list has a different middle, so
+// the same list read in one page and in many small ones must still agree, for every sort.
+func TestFindingsFilteredListsReadTheSameFromBothEnds(t *testing.T) {
+	e := pagedSetup(t)
+	for _, filter := range []url.Values{{"kind": {"vulnerability"}}, {"severity": {"medium"}, "overdue": {"true"}}, {"status": {"all"}, "kind": {"idle_resource"}}} {
+		for _, sort := range []string{"", "severity", "age", "due"} {
+			q := func(size, off int) url.Values {
+				v := url.Values{"limit": {fmt.Sprint(size)}, "offset": {fmt.Sprint(off)}}
+				for k, vs := range filter {
+					v[k] = vs
+				}
+				if sort != "" {
+					v.Set("sort", sort)
+				}
+				return v
+			}
+			whole := ids(t, e.get(t, e.viewer, e.tat, q(200, 0)))
+			total := num(t, e.get(t, e.viewer, e.tat, q(1, 0))["total"])
+			if total > 200 {
+				t.Fatalf("filter %v has %d rows; the test needs one page to hold them", filter, total)
+			}
+			var pieces []string
+			for off := 0; off < total; off += 7 {
+				pieces = append(pieces, ids(t, e.get(t, e.viewer, e.tat, q(7, off)))...)
+			}
+			if !slices.Equal(whole, pieces) {
+				t.Errorf("filter %v sort %q: pages of 7 differ from the whole list", filter, sort)
+			}
+		}
 	}
 }

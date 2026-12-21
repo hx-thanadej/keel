@@ -259,6 +259,29 @@ describe('Findings', () => {
     expect(titles()).toEqual(['The linked one', 'Finding a'])
   })
 
+  // The two loads race. When the single finding comes back first the card is not on the page yet, so focus has to wait for the list (#267).
+  it.each([
+    ['the list arrives after the linked finding', 0, 150],
+    ['the linked finding arrives after the list', 150, 0],
+  ])('puts focus on a linked finding when %s', async (_, linkedDelay, listDelay) => {
+    open('findings', '?finding=zz')
+    const list = findingsEndpoint([finding('a')]) as (u: URL) => unknown
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    serve([], {
+      [`/v1/tenants/${tat}/findings`]: async (u: URL) => {
+        await wait(listDelay)
+        return list(u)
+      },
+      [`/v1/tenants/${tat}/findings/zz`]: async () => {
+        await wait(linkedDelay)
+        return finding('zz', { title: 'The linked one' })
+      },
+    })
+    render(<App />)
+    const card = (await screen.findByText('The linked one')).closest('article') as HTMLElement
+    await waitFor(() => expect(document.activeElement).toBe(card))
+  })
+
   // A link can carry both a filter and a finding the filter hides. It used to show the list with no card and no word.
   it('says a linked finding is hidden by the filters, still opens it, and drops the filters on request', async () => {
     open('findings', '?severity=high&finding=zz')
@@ -718,5 +741,37 @@ describe('Compliance', () => {
     expect(screen.getByText(/Gaps only is on/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
     expect(await screen.findByText(/ Control s\.1$/)).toBeTruthy()
+  })
+})
+
+// ---------------------------------------------------------------- Access
+
+describe('Access standing-access list (#267)', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => finding(`s${i}`, { kind: 'standing_access', severity: 'critical', title: `Standing production access in 100002: CAM user u${i} (standing credentials)` }))
+  const serve = (n: number) => {
+    const calls = mockFetch({ '/auth/me': operator, ...tenantRoutes, [`/v1/tenants/${tat}/findings`]: findingsEndpoint(rows(n)) })
+    return calls
+  }
+
+  it('says how many there are when the list is longer than a page, and loads the rest on request', async () => {
+    open('access')
+    const calls = serve(450)
+    render(<App />)
+    expect(await screen.findByText(/Showing 200 of 450 standing-access findings/)).toBeTruthy()
+    expect(screen.getAllByRole('article')).toHaveLength(200)
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    expect(await screen.findByText(/Showing 400 of 450/)).toBeTruthy()
+    expect(calls.some((c) => c.includes('kind=standing_access') && c.includes('offset=200'))).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(screen.queryByText(/standing-access findings\./)).toBeNull())
+    expect(screen.getAllByRole('article')).toHaveLength(450)
+  })
+
+  it('shows no count line when everything fits', async () => {
+    open('access')
+    serve(3)
+    render(<App />)
+    await screen.findByText(/CAM user u0 /)
+    expect(screen.queryByText(/Showing/)).toBeNull()
   })
 })

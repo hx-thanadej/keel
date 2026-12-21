@@ -88,7 +88,8 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
     consumed.current = focus
     focused.current.scrollIntoView?.({ block: 'center' })
     focused.current.focus()
-  }, [pinned, focus])
+    // The card exists only once the list has rendered, which can be after the linked finding came back, so `data` is a dependency too.
+  }, [pinned, focus, data])
 
   const openPR = async (f: Finding) => {
     const r = recs[f.id]
