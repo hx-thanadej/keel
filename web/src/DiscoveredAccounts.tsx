@@ -163,7 +163,7 @@ export function DiscoveredAccounts({ home, targets, onRegistered }: { home: Tena
       )}
 
       {load.state === 'loading' && <p className="muted" role="status">Loading discovered accounts…</p>}
-      {load.state === 'error' && <p className="notice error">Could not load discovered accounts. {load.message}</p>}
+      {load.state === 'error' && <p className="notice error" role="alert">Could not load discovered accounts. {load.message}</p>}
       {load.state === 'ready' && accounts.length === 0 && <p className="muted">Keel hasn’t looked for accounts yet. Choose Discover to list the accounts in your organisation; nothing is registered until you say so.</p>}
       {load.state === 'ready' && accounts.length > 0 && open.length === 0 && <p className="muted">Every discovered account is registered. Run discovery again after you add accounts in your cloud console.</p>}
 

@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import App from '../App'
 import { buildSteps, type Facts } from '../setup'
-import { home, tat, member, mockFetch, operator, tenantRoutes, type Routes } from './support'
+import { headingOrderViolations, home, tat, member, mockFetch, operator, tenantRoutes, type Routes } from './support'
 
 afterEach(() => {
   cleanup()
@@ -53,6 +53,7 @@ describe('Getting started: a tenant that is not set up', () => {
     const current = within(c).getAllByRole('listitem').filter((li) => li.getAttribute('aria-current') === 'step')
     expect(current).toHaveLength(1)
     expect(current[0].querySelector('h3')?.textContent).toBe('Add a cloud connection and test it')
+    expect(await headingOrderViolations()).toEqual([])
     for (const li of within(c).getAllByRole('listitem')) expect(li.querySelector('.step-why')?.textContent?.length).toBeGreaterThan(10)
   })
 
@@ -186,6 +187,15 @@ describe('Getting started: when everything is done', () => {
     expect(await screen.findByText('Setup complete')).toBeTruthy()
     expect(screen.queryByRole('region', { name: 'Getting started' })).toBeNull()
     expect(screen.queryByText(/steps done/)).toBeNull()
+  })
+
+  it('keeps the heading order: no step heading sits straight under the page title', async () => {
+    mockFetch({ '/auth/me': operator, ...tenantRoutes, '/v1/cloud-connections': { items: [tested] }, ...done(home) })
+    render(<App />)
+    await screen.findByText('Setup complete')
+    expect(await headingOrderViolations()).toEqual([])
+    const levels = [...document.querySelectorAll('main h1, main h2, main h3')].map((h) => Number(h.tagName[1]))
+    for (let i = 1; i < levels.length; i++) expect(levels[i], `heading ${i} after ${levels[i - 1]}`).toBeLessThanOrEqual(levels[i - 1] + 1)
   })
 
   it('is not shown on other pages', async () => {

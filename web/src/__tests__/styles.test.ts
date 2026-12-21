@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const css = readFileSync('src/index.css', 'utf8')
@@ -77,5 +77,28 @@ describe('a phone', () => {
     expect(rules.find((r) => r.selector === '.toolbar label')?.body).toMatch(/flex-wrap:\s*wrap/)
     expect(rules.find((r) => r.selector === '.field')?.body).toMatch(/min-width:\s*0/)
     expect(rules.find((r) => r.selector === 'form.form')?.body).toMatch(/minmax\(min\(16rem, 100%\), 1fr\)/)
+  })
+  // jsdom has no layout, so these only pin the rules that keep a page inside 375px; `pnpm run test:browser` measures
+  // document.scrollingElement.scrollWidth of every page in Chrome, with long names and ids.
+  it('breaks a name, id or address that has nowhere to break, instead of widening the page', () => {
+    expect(rules.find((r) => r.selector === 'body')?.body).toMatch(/overflow-wrap:\s*anywhere/)
+  })
+  it('keeps a scrolling table\'s columns, which anywhere-wrapping would squeeze to nothing', () => {
+    expect(rules.find((r) => r.selector === '.table-wrap, .scroll-table')?.body).toMatch(/overflow-wrap:\s*normal/)
+  })
+  it('lets a card\'s content shrink: its one grid column is minmax(0, 1fr), so a wide select cannot stretch it', () => {
+    const finding = rules.find((r) => r.selector === '.finding')?.body
+    expect(finding).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/)
+    expect(rules.find((r) => r.selector === '.finding > *')?.body).toMatch(/min-width:\s*0/)
+  })
+})
+
+describe('no colour written into a component', () => {
+  const dir = 'src'
+  const sources = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && f !== 'theme.ts').map((f) => [f, readFileSync(`${dir}/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')] as const)
+  it('reads some sources', () => expect(sources.length).toBeGreaterThan(30))
+  it.each(sources)('%s draws colour only through the theme tokens (var(--…)), never a hex, rgb or hsl literal', (_f, text) => {
+    expect(text.match(/(["'`])\s*#[0-9a-fA-F]{3,8}\s*\1|\brgba?\(|\bhsla?\(/g) ?? []).toEqual([])
+    expect(text.match(/\b(?:color|fill|stroke|background|backgroundColor|borderColor)\s*[:=]\s*\{?\s*["'](?!var\(|none|transparent|currentColor|inherit)[^"']*/g) ?? []).toEqual([])
   })
 })

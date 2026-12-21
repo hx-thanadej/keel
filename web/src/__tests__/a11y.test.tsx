@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import axe from 'axe-core'
 import App from '../App'
-import { home } from './support'
+import { domProblems, headingOrderViolations, home } from './support'
 import { connection, operator, tenantApi } from './fixtures'
 
 afterEach(() => {
@@ -62,7 +62,7 @@ function structure(): string[] {
   for (const el of document.querySelectorAll('main p, main div')) {
     if (el.children.length === 0 && /^Loading\b/.test(el.textContent ?? '') && !el.closest('[role="status"], [aria-live]') && el.getAttribute('role') !== 'status') out.push(`"${el.textContent}" is not announced`)
   }
-  for (const el of document.querySelectorAll('.notice.error')) if (el.getAttribute('role') !== 'alert') out.push(`error "${el.textContent}" is not an alert`)
+  out.push(...domProblems())
   for (const el of document.querySelectorAll('.status')) if (!el.textContent?.trim()) out.push('a status carries no text, only colour')
   return out
 }
@@ -107,6 +107,7 @@ describe('axe finds no serious or critical violation', () => {
     await visit(tab, slug, ready)
     expect(await violations()).toEqual([])
     expect(structure()).toEqual([])
+    expect(await headingOrderViolations()).toEqual([])
   })
 
   it('on Connections with the rotate-keys form open', async () => {
@@ -132,6 +133,8 @@ describe('axe finds no serious or critical violation', () => {
     await waitFor(() => expect(screen.getByRole('main').textContent).toMatch(/crm-prod 2026/))
     expect(screen.getByRole('main').textContent).toMatch(/Getting started|Set up|steps/i)
     expect(await violations()).toEqual([])
+    expect(structure()).toEqual([])
+    expect(await headingOrderViolations()).toEqual([])
   })
 
   it('on Budgets with the chart shown as a table', async () => {

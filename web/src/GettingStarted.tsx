@@ -10,7 +10,7 @@ export function GettingStarted({ tenantId, tenantSlug, canManageConnections }: {
     return (
       <details className="setup-complete">
         <summary>Setup complete</summary>
-        <StepList steps={steps} next={undefined} />
+        <StepList steps={steps} next={undefined} level={2} />
       </details>
     )
   }
@@ -21,7 +21,7 @@ export function GettingStarted({ tenantId, tenantSlug, canManageConnections }: {
         <h2 id="setup-title">Getting started</h2>
         <p className="muted">{`${done} of ${steps.length} steps done`}</p>
       </div>
-      <StepList steps={steps} next={nextStep(steps)} />
+      <StepList steps={steps} next={nextStep(steps)} level={3} />
     </section>
   )
 }
@@ -29,7 +29,9 @@ export function GettingStarted({ tenantId, tenantSlug, canManageConnections }: {
 const stateText = { done: 'Done', todo: 'To do', unknown: 'Could not check' } as const
 const stateMark = { done: '✓', todo: '○', unknown: '?' } as const
 
-function StepList({ steps, next }: { steps: Step[]; next: Step | undefined }) {
+/** `level` is the heading level of a step: h3 under the card's own h2, h2 when the finished list stands alone under the page's h1. */
+function StepList({ steps, next, level }: { steps: Step[]; next: Step | undefined; level: 2 | 3 }) {
+  const Heading = `h${level}` as const
   return (
     <ol className="steps">
       {steps.map((s) => {
@@ -37,7 +39,7 @@ function StepList({ steps, next }: { steps: Step[]; next: Step | undefined }) {
         return (
           <li key={s.id} className={`step ${s.state}${isNext ? ' next' : ''}`} aria-current={isNext ? 'step' : undefined}>
             <div className="step-top">
-              <h3>{s.title}</h3>
+              <Heading>{s.title}</Heading>
               <span className="step-state">{stateText[s.state]}</span>
               <span className="step-mark" aria-hidden="true">
                 {stateMark[s.state]}

@@ -14,7 +14,7 @@ export default function App() {
       .catch((e) => (e instanceof ApiError && e.status === 401 ? setMe(null) : setError(String(e.message ?? e))))
   }, [])
 
-  if (error) return <p className="notice error">Keel is unreachable: {error}</p>
+  if (error) return <p className="notice error" role="alert">Keel is unreachable: {error}</p>
   if (me === undefined) return <p className="notice" role="status">Loading…</p>
   if (me === null) return <SignIn />
   return <Shell me={me} onSignedOut={() => setMe(null)} />

@@ -107,13 +107,18 @@
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); }
+/* A name, id or address has no space to break at: let it break anywhere rather than push the page wider than a phone. */
+body { margin: 0; background: var(--bg); color: var(--text); overflow-wrap: anywhere; }
+/* A table that scrolls inside its own region keeps its columns; only a cell's long id may wrap. */
+.table-wrap, .scroll-table { overflow-wrap: normal; }
 /* One focus ring for everything a keyboard can reach; no rule below removes or restyles it. */
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 button, select, input, textarea, summary, a.action-link { min-height: var(--target-min); }
 a.action-link { display: inline-flex; align-items: center; }
 button { font: inherit; cursor: pointer; }
 input { font: inherit; min-width: 0; padding: 6px 8px; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--surface); color: var(--text); width: 100%; }
+/* Chrome's own placeholder grey is 3.66:1 on the dark surface; the muted text colour is checked at 4.5:1 in both themes. */
+::placeholder { color: var(--muted); opacity: 1; }
 input[type=checkbox], input[type=radio] { width: var(--target-min); height: var(--target-min); padding: 0; border: 0; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
 h1 { font-size: 1.4rem; margin: 0 0 var(--space-3); }
 h2 { font-size: 1.05rem; margin: 0; }
@@ -135,7 +140,7 @@ button.secondary { margin-top: var(--space-3); padding: 6px 12px; background: va
 .signin { max-width: 380px; margin: 12vh auto; padding: 0 var(--space-4); }
 .signin form { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
 .signin button { padding: var(--space-2); border: 0; border-radius: var(--radius); background: var(--accent); color: var(--accent-text); }
-.signin button:disabled { opacity: 0.5; cursor: default; }
+.signin button:disabled { opacity: 0.7; cursor: default; }
 
 .shell { position: relative; display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
 .shell header { grid-column: 1 / -1; display: flex; gap: var(--space-3); align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -223,7 +228,8 @@ select { font: inherit; padding: 6px 8px; border: 1px solid var(--control-border
 .rank .bar { grid-column: 1 / -1; height: 8px; border-radius: 0 4px 4px 0; background: var(--series-1); }
 .rank .name { overflow-wrap: anywhere; }
 .rank .amt { font-variant-numeric: tabular-nums; }
-.finding { display: grid; gap: var(--space-1); }
+.finding { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+.finding > * { min-width: 0; }
 .finding .meta { font-size: 0.85em; color: var(--muted); }
 form.inline { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-2); align-items: end; }
 form.inline label { display: grid; gap: 2px; font-size: 0.85em; color: var(--muted); }
@@ -244,7 +250,8 @@ button.primary, a.button.primary { text-decoration: none; display: inline-block;
 .badge.own-client { color: var(--text); background: var(--surface); border: 1px dashed var(--text); }
 .badge.own-mixed { color: var(--text); background: var(--surface); border: 1px dotted var(--muted); }
 .reason { font-size: 0.85em; color: var(--muted); }
-button:disabled { opacity: 0.6; cursor: not-allowed; }
+/* A disabled control is exempt from WCAG contrast, but a fade below 0.7 makes the white-on-blue labels unreadable (contrast.test.ts holds 3:1). */
+button:disabled { opacity: 0.7; cursor: not-allowed; }
 .accounts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; flex-basis: 100%; }
 .role-health { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 6px 0 0; font-size: 0.85em; }
 .role-health dt { color: var(--muted); }
@@ -269,7 +276,7 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 .discovered-list .hint { margin: 0; font-size: 0.85em; }
 .discovered .select-all { display: flex; gap: 6px; align-items: center; }
 .discovered .notice.good { color: var(--good-text); background: var(--series-1-wash); border-radius: var(--radius); }
-.discovered button.primary:disabled, .discovered button.secondary:disabled { opacity: 0.6; cursor: not-allowed; }
+.discovered button.primary:disabled, .discovered button.secondary:disabled { opacity: 0.7; cursor: not-allowed; }
 .discovered .notice p, .discovered .notice ul { margin: 0; }
 
 
@@ -303,7 +310,7 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 .step.next { border: 2px solid var(--accent); background: var(--series-1-wash); }
 .step.done { color: var(--muted); }
 .step-top { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; min-width: 0; }
-.step-top h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.step-top :is(h2, h3) { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .step-state { font-size: 0.85em; font-weight: 600; }
 .step.done .step-state { color: var(--good-text); }
 .step-mark { font-weight: 700; }
@@ -328,7 +335,7 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 .result-count { margin: 0 0 var(--space-2); font-size: 0.9em; font-weight: 400; color: var(--muted); }
 .pager { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; justify-content: space-between; margin: var(--space-3) 0; font-size: 0.9em; font-variant-numeric: tabular-nums; }
 .pager button.secondary { margin-top: 0; min-height: 36px; }
-.pager button:disabled { opacity: 0.5; }
+.pager button:disabled { opacity: 0.7; }
 .no-matches { padding: 12px 14px; border: 1px dashed var(--border); border-radius: var(--radius-lg); margin-bottom: 10px; }
 .no-matches p { margin: 0 0 var(--space-1); }
 .no-matches button.secondary { margin-top: var(--space-2); }

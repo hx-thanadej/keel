@@ -76,6 +76,8 @@ const pairs: [string, string, string, number, string?][] = [
   ['keyboard focus ring on the page', '--focus', '--bg', 3],
   ['keyboard focus ring on a card', '--focus', '--surface', 3],
   ['keyboard focus ring on the dialog backdrop', '--focus', '--surface', 3],
+  ['keyboard focus ring beside the highlighted next step', '--focus', '--series-1-wash', 3, '--surface'],
+  ['keyboard focus ring on an error box', '--focus', '--danger-bg', 3],
   ['edge of an input, select or secondary button on a card', '--control-border', '--surface', 3],
   ['edge of an input on the page', '--control-border', '--bg', 3],
   ['chart bars on a card', '--series-1', '--surface', 3],
@@ -89,6 +91,69 @@ describe.each([
 ])('%s theme contrast', (_name, t) => {
   it.each(pairs)('%s', (what, fg, bg, min, backdrop) => {
     expect(ratio(`var(${fg})`, `var(${bg})`, t, backdrop ? `var(${backdrop})` : undefined), `${what}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(min)
+  })
+})
+
+// What the stylesheet really paints, not only the pairs listed above: each rule is read from the file and resolved per theme.
+const flat = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+const ruleBody = (selector: string) => {
+  const hit = [...flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim() === selector)
+  if (!hit) throw new Error(`no rule for ${selector}`)
+  return hit[2]
+}
+const declared = (selector: string, prop: string) => new RegExp(`(?:^|[; ])${prop}:\\s*([^;]+)`).exec(ruleBody(selector))?.[1].trim()
+
+describe.each([
+  ['light', light],
+  ['dark', dark],
+])('%s theme: what the browser draws, resolved from the stylesheet', (_name, t) => {
+  it('draws placeholder text at 4.5:1 on the field, and does not fade it', () => {
+    const colour = declared('::placeholder', 'color')
+    expect(colour, 'a ::placeholder rule sets the colour: the browser default is 3.66:1 on the dark surface').toBeDefined()
+    expect(declared('::placeholder', 'opacity'), 'Firefox fades placeholders unless opacity is 1').toBe('1')
+    expect(ratio(colour!, 'var(--surface)', t)).toBeGreaterThanOrEqual(4.5)
+    expect(ratio(colour!, 'var(--bg)', t)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('keeps a disabled control legible (3:1) after its opacity is applied', () => {
+    // WCAG exempts disabled controls, but a label nobody can read is still a bug.
+    const faded = [...flat.matchAll(/([^{}]+):disabled([^{}]*)\{([^{}]*opacity:\s*([\d.]+)[^{}]*)\}/g)]
+    expect(faded.length).toBeGreaterThan(0)
+    const surface = parse('var(--surface)', t)
+    for (const m of faded) {
+      const opacity = Number(m[4])
+      for (const [fg, bg] of [['--text', '--surface'], ['--accent-text', '--accent'], ['--danger-solid-text', '--danger-solid'], ['--muted', '--surface']]) {
+        // The whole control fades: its label and its fill each mix with the surface behind it.
+        const fade = (c: Rgba) => over([...c.slice(0, 3), opacity] as Rgba, surface)
+        const shown = fade(over(parse(`var(${fg})`, t), over(parse(`var(${bg})`, t), surface)))
+        const ground = fade(over(parse(`var(${bg})`, t), surface))
+        const [hi, lo] = [lum(shown), lum(ground)].sort((a, b) => b - a)
+        expect((hi + 0.05) / (lo + 0.05), `${m[1].trim()}:disabled ${fg} on ${bg} at opacity ${opacity}`).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+
+  it('draws the focus ring in a colour that stands out from every surface it can sit on', () => {
+    const ring = declared(':focus-visible', 'outline')
+    expect(ring).toMatch(/var\(--focus\)/)
+    for (const surface of ['--bg', '--surface', '--danger-bg']) expect(ratio('var(--focus)', `var(${surface})`, t), surface).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('every colour the stylesheet uses for text is one the pairs above check', () => {
+  it('lists each text colour token as the foreground of a checked pair', () => {
+    const checked = new Set(pairs.map((p) => p[1]))
+    const used = new Set([...flat.matchAll(/[;{ ]color:\s*var\((--[\w-]+)\)/g)].map((m) => m[1]))
+    const unchecked = [...used].filter((u) => !checked.has(u))
+    expect(unchecked, 'a text colour with no contrast check').toEqual([])
+  })
+  it('has no colour written out in a rule: components draw from the tokens', () => {
+    const outsideTokens = flat
+      .replace(/:root\s*\{[^}]*\}/g, '')
+      .replace(/:root\[data-theme='dark'\]\s*\{[^}]*\}/g, '')
+      .replace(/@media \(prefers-color-scheme: dark\) \{ :root:not\(\[data-theme='light'\]\) \{[^}]*\} \}/g, '')
+      .replace(/::backdrop \{ background: rgba\(0, 0, 0, [\d.]+\); \}/g, '')
+    expect(outsideTokens.match(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g) ?? []).toEqual([])
   })
 })
 
