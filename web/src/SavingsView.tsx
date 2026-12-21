@@ -45,7 +45,7 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
           </select>
         </label>
       </div>
-      <p className="muted">Totals are in {c}, converted at today’s exchange rate.</p>
+      <p className="muted">Totals are in {c}, converted at today’s exchange rate. Each amount is rounded for display, so a total can differ by a cent or two from the sum of the lines below.</p>
       {data.unconverted.length > 0 && (
         <p className="notice">
           Advice in {list(data.unconverted)} has no exchange rate to {c} yet, so it is not in these totals.
