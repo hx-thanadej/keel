@@ -14,8 +14,8 @@ below is open.
 
 Member-account role, read-only part: `monitor:GetMonitorData`,
 `cvm:DescribeInstances`, `cvm:DescribeZoneInstanceConfigInfos`,
-`cbs:DescribeDisks`, `clb:DescribeLoadBalancers`, `clb:DescribeTargets`,
-`vpc:DescribeAddresses`.
+`cvm:DescribeDisks`, `clb:DescribeLoadBalancers`, `clb:DescribeTargets`,
+`vpc:DescribeAddresses`. Tencent CAM has no `cbs` prefix: disk actions are `cvm:` actions.
 
 ## 2. Engines
 
@@ -47,7 +47,7 @@ All must hold before Keel deletes anything:
 2. the Environment opted in (`waste_cleanup`), and it is not production;
 3. the item has been open for `KEEL_WASTE_GRACE_DAYS` (default 7) without
    being dismissed;
-4. the member role also allows `cbs:CreateSnapshot`, `cbs:TerminateDisks`
+4. the member role also allows `cvm:CreateSnapshot`, `cvm:TerminateDisks`
    and `vpc:ReleaseAddresses`.
 
 Only two kinds are ever cleaned automatically: pay-as-you-go unattached disks
