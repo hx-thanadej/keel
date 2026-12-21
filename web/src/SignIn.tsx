@@ -1,11 +1,14 @@
 import { useState } from 'react'
+import { rememberPage } from './returnTo'
 
 export function SignIn() {
   const [tenant, setTenant] = useState('')
   const go = (e: React.FormEvent) => {
     e.preventDefault()
     const t = tenant.trim().toLowerCase()
-    if (t) window.location.assign(`/auth/login?tenant=${encodeURIComponent(t)}&return_to=/`)
+    if (!t) return
+    rememberPage(window.location.hash)
+    window.location.assign(`/auth/login?tenant=${encodeURIComponent(t)}&return_to=/`)
   }
   return (
     <main className="signin">
