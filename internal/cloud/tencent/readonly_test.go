@@ -402,44 +402,55 @@ func sdkServices(f *ast.File) map[string]string {
 
 var clientConstructor = regexp.MustCompile(`\.(NewClient|NewClientWith\w+|NewCommonClient)$`)
 
-// unguardedClients names each Tencent SDK client f builds outside guard:
-// a NewClient*/NewCommonClient call from any SDK package, or a Client
-// literal. guard lives in internal/cloud/tencent, so a client built in any
-// other package is unguarded however it is wrapped.
+// unguardedClients names each way f gets hold of a Tencent SDK client other
+// than guard(pkg.NewClient...(...)) inside internal/cloud/tencent (#255):
+//   - a NewClient*/NewCommonClient reference that is not the callee of the
+//     call guard takes, so a call, a function value and an argument all count;
+//   - a Client that is not behind a pointer: a literal, new(pkg.Client), a
+//     variable or a struct field, each of which is built without a constructor
+//     and then Init-ed.
+//
+// guard lives in internal/cloud/tencent, so a client built in any other
+// package is unguarded however it is wrapped.
 func unguardedClients(file string, f *ast.File) []string {
 	pkgs := sdkImports(f)
 	inPackage := path.Dir(file) == "internal/cloud/tencent"
-	guarded := map[ast.Node]bool{}
-	ast.Inspect(f, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok && inPackage {
-			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "guard" && len(call.Args) > 0 {
-				guarded[call.Args[0]] = true
-			}
-		}
-		return true
-	})
-	sdkSel := func(e ast.Expr) (string, bool) {
-		sel, ok := e.(*ast.SelectorExpr)
-		if !ok {
-			return "", false
-		}
-		x, ok := sel.X.(*ast.Ident)
-		if !ok || pkgs[x.Name] == "" {
-			return "", false
-		}
-		return x.Name + "." + sel.Sel.Name, true
-	}
-	var out []string
+	guarded := map[ast.Node]bool{} // constructors called directly as guard's first argument
+	pointer := map[ast.Node]bool{} // types written *pkg.Client
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
-			if name, ok := sdkSel(n.Fun); ok && clientConstructor.MatchString(name) && !guarded[n] {
-				out = append(out, file+": "+name)
+			if id, ok := n.Fun.(*ast.Ident); ok && id.Name == "guard" && len(n.Args) > 0 && inPackage {
+				if inner, ok := n.Args[0].(*ast.CallExpr); ok {
+					guarded[inner.Fun] = true
+				}
 			}
-		case *ast.CompositeLit:
-			if name, ok := sdkSel(n.Type); ok && strings.HasSuffix(name, ".Client") {
-				out = append(out, file+": "+name+"{}")
-			}
+		case *ast.StarExpr:
+			pointer[n.X] = true
+		}
+		return true
+	})
+	var out []string
+	for name, p := range pkgs {
+		if name == "." { // a dot-import drops the package prefix this scan reads
+			out = append(out, file+": dot-import of "+p)
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		x, ok := sel.X.(*ast.Ident)
+		if !ok || pkgs[x.Name] == "" {
+			return true
+		}
+		name := x.Name + "." + sel.Sel.Name
+		switch {
+		case clientConstructor.MatchString(name) && !guarded[sel]:
+			out = append(out, file+": "+name)
+		case sel.Sel.Name == "Client" && !pointer[sel]:
+			out = append(out, file+": "+name+" outside a pointer")
 		}
 		return true
 	})
@@ -486,6 +497,16 @@ func TestGuardScanCatchesUnguardedClients(t *testing.T) {
 		"NewClientWithSecretId":     {"internal/cloud/tencent/x.go", `func f() { common.NewClientWithSecretId("a", "b", "") }`, 1},
 		"Client literal":            {"internal/cloud/tencent/x.go", `func f() { _ = &monitor.Client{} }`, 1},
 		"another package":           {"internal/utilisation/tencent.go", `func f(c common.CredentialIface) { guard(monitor.NewClient(c, "", nil)) }`, 1},
+		// The ways round a scan of calls and literals (#255).
+		"new(Client) then Init":        {"internal/cloud/tencent/x.go", `func f(c common.CredentialIface) { m := new(monitor.Client); m.Init("") }`, 1},
+		"NewClient as a value":         {"internal/cloud/tencent/x.go", `func f(c common.CredentialIface) { mk := monitor.NewClient; mk(c, "", nil) }`, 1},
+		"NewClient passed along":       {"internal/cloud/tencent/x.go", `func f(c common.CredentialIface, build func(common.CredentialIface, string, *profile.ClientProfile) (*monitor.Client, error)) { _ = build; use(monitor.NewClient) }; func use(any) {}`, 1},
+		"Client variable":              {"internal/cloud/tencent/x.go", `func f() { var m monitor.Client; _ = m }`, 1},
+		"Client struct field":          {"internal/cloud/tencent/x.go", `type holder struct{ m monitor.Client }`, 1},
+		"Client pointer type":          {"internal/cloud/tencent/x.go", `func f(m *monitor.Client) *monitor.Client { return m }`, 0},
+		"dot-import of an SDK package": {"internal/cloud/tencent/x.go", `import . "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/sts/v20180813"` + "\n" + `func f() {}`, 1},
+		"guard of a value":             {"internal/cloud/tencent/x.go", `func f(c common.CredentialIface) { mk := monitor.NewClient; guard(mk(c, "", nil)) }`, 1},
+		"dot-import":                   {"internal/cloud/tencent/x.go", `import . "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/sts/v20180813"` + "\nfunc f() {}", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, err := parser.ParseFile(token.NewFileSet(), c.file, "package p\n"+imports+c.body, 0)
