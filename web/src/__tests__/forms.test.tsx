@@ -286,7 +286,8 @@ describe('New budget', () => {
     await user.selectOptions(within(form).getByLabelText('Project'), 'p1')
     await user.type(within(form).getByLabelText('Yearly amount (THB)'), '1000')
     await user.click(within(form).getByRole('button', { name: 'Create budget' }))
-    expect((await screen.findByRole('alert')).textContent).toBe('You are not allowed to create budgets for this project.')
+    // Scoped to the form: another part of the page (the bill sync panel, which this test does not route) may announce its own failure.
+    expect((await within(form).findByRole('alert')).textContent).toBe('You are not allowed to create budgets for this project.')
   })
 })
 

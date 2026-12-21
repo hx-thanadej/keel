@@ -45,8 +45,8 @@ export function BudgetsView({ tenantId }: { tenantId: string }) {
     return [p?.name ?? 'Project', e ? e.name : 'all environments', b.provider ? providerName(b.provider) : null].filter(Boolean).join(' · ')
   }
 
-  if (error) return <p className="notice error">{error}</p>
-  if (!budgets) return <p className="muted">Loading budgets…</p>
+  if (error) return <p className="notice error" role="alert">{error}</p>
+  if (!budgets) return <p className="muted" role="status">Loading budgets…</p>
   const current = budgets.find((b) => b.id === selected)
   return (
     <section>
@@ -137,7 +137,7 @@ function BudgetDetail({ tenantId, budget, scope }: { tenantId: string; budget: B
         <input type="date" aria-label="As of" value={date} min={`${budget.year}-01-01`} max={`${budget.year}-12-31`} onChange={(e) => e.target.value && setDate(e.target.value)} />
         <span className="muted">{[scope, costBasis(budget.cost_basis)].filter(Boolean).join(' · ')}</span>
       </div>
-      {error && <p className="notice error">{error}</p>}
+      {error && <p className="notice error" role="alert">{error}</p>}
       {st && vs && (
         <>
           <div className="badges">

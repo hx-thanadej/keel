@@ -144,8 +144,8 @@ export function ActivityFeed({ tenantId }: { tenantId: string }) {
           <input type="date" value={since} onChange={(e) => set({ since: e.target.value })} />
         </label>
       </form>
-      {error && <p className="notice error">{error}</p>}
-      {items === null && !error && <p className="muted">Loading activity…</p>}
+      {error && <p className="notice error" role="alert">{error}</p>}
+      {items === null && !error && <p className="muted" role="status">Loading activity…</p>}
       {items !== null && items.length === 0 && !error && (on.length > 0 ? <NoMatches lead="No activity matches" filters={on} onClear={() => clear()} /> : <p className="muted">No activity yet.</p>)}
       {items !== null && items.length > 0 && (
         <>

@@ -27,8 +27,8 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
     }
   }, [tenantId, project])
 
-  if (error) return <p className="notice error">{error}</p>
-  if (!data) return <p className="muted">Loading savings…</p>
+  if (error) return <p className="notice error" role="alert">{error}</p>
+  if (!data) return <p className="muted" role="status">Loading savings…</p>
   const c = data.currency
   return (
     <section>

@@ -36,7 +36,7 @@ export function ConnectionsView({ tenantId }: { tenantId?: string }) {
           {error}
         </p>
       )}
-      {items === null && !error && <p className="muted">Loading connections…</p>}
+      {items === null && !error && <p className="muted" role="status">Loading connections…</p>}
       {items?.length === 0 && <p className="muted">No Tencent connection. Keel uses its keyless identity (TKE or CVM role).</p>}
       {items?.map((c) => (
         <ConnectionCard key={c.id} connection={c} onChange={replace} onDeleted={() => setItems((xs) => (xs ?? []).filter((x) => x.id !== c.id))} />

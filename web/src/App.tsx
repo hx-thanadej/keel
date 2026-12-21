@@ -15,7 +15,7 @@ export default function App() {
   }, [])
 
   if (error) return <p className="notice error">Keel is unreachable: {error}</p>
-  if (me === undefined) return <p className="notice">Loading…</p>
+  if (me === undefined) return <p className="notice" role="status">Loading…</p>
   if (me === null) return <SignIn />
   return <Shell me={me} onSignedOut={() => setMe(null)} />
 }

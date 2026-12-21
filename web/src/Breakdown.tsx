@@ -32,7 +32,7 @@ export function Breakdown({ tenantId, from, to, project, environment }: { tenant
           ))}
         </div>
       </div>
-      {error && <p className="notice error">{error}</p>}
+      {error && <p className="notice error" role="alert">{error}</p>}
       {rows && rows.length === 0 && <p className="muted">No spend in this window.</p>}
       <ol className="rank">
         {rows?.map((r) => (

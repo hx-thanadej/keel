@@ -85,7 +85,7 @@ export function ComplianceView({ tenantId, canConfigure, onOpenFinding }: { tena
       </div>
 
       <h2>Controls</h2>
-      {report.state === 'loading' && <p className="muted">Loading controls…</p>}
+      {report.state === 'loading' && <p className="muted" role="status">Loading controls…</p>}
       <SectionError text={report.state === 'error' ? report.message : undefined} />
       {report.state === 'ok' && <Controls report={report.data} framework={framework} gapsOnly={gapsOnly} onGapsOnly={setGapsOnly} onOpenFinding={onOpenFinding} />}
 
@@ -110,6 +110,7 @@ function OpenFindings({ open, onOpen }: { open: ControlView['open_findings']; on
         {open.items.map((f) => (
           <li key={f.id}>
             <a
+              className="action-link"
               href={`#finding-${f.id}`}
               onClick={(e) => {
                 e.preventDefault()
@@ -273,7 +274,7 @@ function Pdpa({ tenantId, canConfigure }: { tenantId: string; canConfigure: bool
     return (
       <>
         <h2>PDPA</h2>
-        {overview.state === 'loading' && <p className="muted">Loading PDPA state…</p>}
+        {overview.state === 'loading' && <p className="muted" role="status">Loading PDPA state…</p>}
         <SectionError text={overview.state === 'error' ? overview.message : undefined} />
       </>
     )

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { TableRegion } from './TableRegion'
 import {
   insights,
   monthStarts,
@@ -122,7 +123,7 @@ export function InsightsView({ tenantId, canSubmit, canGenerate }: { tenantId: s
             {monthName(r.period + '-01T00:00:00Z')}
             {!r.final && <span className="meta"> provisional</span>}
           </strong>
-          <a href={insights.reportURL(tenantId, r.period)} download={`keel-report-${r.period}.html`} onClick={download(`report:${r.period}`, insights.reportURL(tenantId, r.period), `keel-report-${r.period}.html`)}>
+          <a className="action-link" href={insights.reportURL(tenantId, r.period)} download={`keel-report-${r.period}.html`} onClick={download(`report:${r.period}`, insights.reportURL(tenantId, r.period), `keel-report-${r.period}.html`)}>
             Download report {r.period}
           </a>
           {canGenerate && (
@@ -197,16 +198,16 @@ function Scorecards({ report }: { report: ScorecardReport | null }) {
   const services = report?.services ?? []
   if (!report || services.length === 0) return <p className="muted">No Services yet.</p>
   return (
-    <div className="table-wrap">
+    <>
       <p className="muted">
         Tenant score {report.score}/100 ({report.version})
       </p>
-      <table className="data-table controls">
+      <TableRegion label="Service scorecards" className="data-table controls">
         <thead>
           <tr>
-            <th>Service</th>
-            <th>Score</th>
-            <th>Failing checks</th>
+            <th scope="col">Service</th>
+            <th scope="col">Score</th>
+            <th scope="col">Failing checks</th>
           </tr>
         </thead>
         <tbody>
@@ -227,8 +228,8 @@ function Scorecards({ report }: { report: ScorecardReport | null }) {
               )
             })}
         </tbody>
-      </table>
-    </div>
+      </TableRegion>
+    </>
   )
 }
 
@@ -327,13 +328,12 @@ function Maturity({ view, canSubmit, onSubmit }: { view: MaturityView; canSubmit
         environments {pct(view.indicators.self_service_environments)}
       </p>
       {view.assessments.length > 0 && (
-        <div className="table-wrap">
-          <table className="data-table">
+        <TableRegion label="Platform maturity by quarter">
             <thead>
               <tr>
-                <th>Aspect</th>
+                <th scope="col">Aspect</th>
                 {view.assessments.map((a) => (
-                  <th key={a.quarter}>{a.quarter}</th>
+                  <th scope="col" key={a.quarter}>{a.quarter}</th>
                 ))}
               </tr>
             </thead>
@@ -347,8 +347,7 @@ function Maturity({ view, canSubmit, onSubmit }: { view: MaturityView; canSubmit
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
+        </TableRegion>
       )}
       <form
         onSubmit={(e) => {

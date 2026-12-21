@@ -53,7 +53,7 @@ export function TenantView({ tenant, rights, discovery }: { tenant: Tenant; righ
     return (
       <section>
         {discovered}
-        {!rows ? error ? <p className="notice error">{error}</p> : <p className="muted">Loading projects…</p> : <p className="muted">No projects yet.</p>}
+        {!rows ? error ? <p className="notice error" role="alert">{error}</p> : <p className="muted" role="status">Loading projects…</p> : <p className="muted">No projects yet.</p>}
       </section>
     )
 

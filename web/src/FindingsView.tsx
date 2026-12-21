@@ -119,8 +119,8 @@ export function FindingsView({ tenantId, focus }: { tenantId: string; focus?: st
       },
     })
 
-  if (error) return <p className="notice error">{error}</p>
-  if (!data) return <p className="muted">Loading findings…</p>
+  if (error) return <p className="notice error" role="alert">{error}</p>
+  if (!data) return <p className="muted" role="status">Loading findings…</p>
   const filters = describeFilter(want)
   if (data.total === 0 && filters.length === 0 && !pinned && linked !== 'missing' && status === 'open') return <p className="muted">No open findings.</p>
 
