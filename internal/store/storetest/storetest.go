@@ -240,3 +240,22 @@ func emptyDB(t *testing.T) (adminURL, dbName string) {
 
 	return adminURL, dbName
 }
+
+// ProveClientPayer registers account as its Tenant's client payer and stamps
+// that Keel assumed its role, as the first successful client bill sync does
+// (#261): until a Tenant has proved one, nothing is attributed to its
+// client-owned accounts. The account's provider is aws or tencent.
+func ProveClientPayer(t *testing.T, s *store.Store, tenant, account, provider string) {
+	t.Helper()
+	delivery := map[string][3]string{"tencent": {"ap-bangkok", "per-day", "focus/"}, "aws": {"us-east-1", "export-folder", "focus"}}[provider]
+	if err := s.InTenant(context.Background(), tenant, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(context.Background(), `INSERT INTO client_payers (cloud_account_id, tenant_id, provider, region, mode, prefix) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (cloud_account_id) DO NOTHING`, account, tenant, provider, delivery[0], delivery[1], delivery[2]); err != nil {
+			return err
+		}
+		_, err := tx.Exec(context.Background(), `UPDATE client_payers SET last_assumed_at = now() WHERE cloud_account_id = $1`, account)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

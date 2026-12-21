@@ -211,14 +211,15 @@ func TestImportNativeAttributesAndConverts(t *testing.T) {
 func TestImportedAdviceGoneFromKeelsListingIsWithdrawn(t *testing.T) {
 	w := setup(t)
 	ctx := context.Background()
-	var client string
+	var client, clientAccount string
 	must(t, w.s.InTenant(ctx, w.tat, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO cloud_accounts (tenant_id, environment_id, provider, external_id, name) VALUES ($1, $2, 'aws', '222222222222', 'tat-aws-prod')`, w.tat, w.prod); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `INSERT INTO cloud_accounts (tenant_id, provider, external_id, name, ownership, read_only_role)
-			VALUES ($1, 'aws', '300000000001', 'client-payer', 'client', '{"role_arn": "arn:aws:iam::300000000001:role/KeelReadOnly"}') RETURNING external_id`, w.tat).Scan(&client)
+			VALUES ($1, 'aws', '300000000001', 'client-payer', 'client', '{"role_arn": "arn:aws:iam::300000000001:role/KeelReadOnly"}') RETURNING external_id, id`, w.tat).Scan(&client, &clientAccount)
 	}))
+	storetest.ProveClientPayer(t, w.s, w.tat, clientAccount, "aws") // a Tenant's advice is kept once it has proved a payer (#261)
 	coh := func(account, resource string) rightsize.Recommendation {
 		return rightsize.Recommendation{Source: "native:aws_coh", Provider: "aws", AccountID: account, ResourceID: resource, ResourceType: "ec2instance",
 			Action: "resize", MonthlySavings: "10.00", Currency: "USD", Confidence: 0.8}

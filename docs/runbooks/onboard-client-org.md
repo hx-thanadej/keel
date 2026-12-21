@@ -517,3 +517,18 @@ re-registration. Moving a payer to another Tenant is not supported.
 - **Tencent member accounts' rightsizing.** Only the payer account's own CVM
   instances are rightsized. A member account's recorded `read_only_role` is
   still unused.
+
+## A client claims an account id that is not theirs
+
+`(provider, external_id)` is unique across Tenants, so whoever registers an account id first holds it (#261). Keel limits the damage in three ways:
+
+- Only the home organisation registers platform-owned accounts or marks one as platform-owned, and no client Tenant can register an id that Keel found in its own organisation.
+- A client Tenant's accounts are pending until the Tenant has proved a client payer: Keel assumed the payer's role with the ExternalId only its owner's trust policy accepts (`client_payers.last_assumed_at`). Until then its own payer's lines, findings and advice for those accounts are dropped, and Keel's payer never allocates them to it.
+- A home platform admin can free a claimed id, with a reason, so the real owner can register it:
+
+```
+POST /v1/tenants/<home>/cloud-accounts/release
+{"provider": "tencent", "external_id": "<account id>", "why": "<why this is not the claimant's account>"}
+```
+
+It removes the client-owned account and its client payer row, and records `keel.cloud_account.released` in the home Tenant's log and in the claimant's. It refuses platform-owned accounts and anything outside the home Tenant.

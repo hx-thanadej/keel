@@ -52,7 +52,7 @@ type Ingester struct {
 
 type owner struct {
 	tenant, account, env, project *string
-	client                        bool
+	client, proven                bool
 }
 
 var actor = activity.Actor{Type: activity.ActorKeel, UID: "keel:cost-ingest"}
@@ -79,21 +79,22 @@ func (in *Ingester) Load(ctx context.Context, l Load) (LoadResult, error) {
 	}
 	owners := map[string]owner{}
 	clientOnOurs := map[string]bool{}
-	rows, err := pool.Query(ctx, `SELECT external_id, tenant_id::text, cloud_account_id::text, environment_id::text, project_id::text, ownership = 'client' FROM account_owners($1, $2)`, l.Provider, ids)
+	rows, err := pool.Query(ctx, `SELECT external_id, tenant_id::text, cloud_account_id::text, environment_id::text, project_id::text, ownership = 'client', proven FROM account_owners($1, $2)`, l.Provider, ids)
 	if err != nil {
 		return LoadResult{}, err
 	}
 	for rows.Next() {
 		var ext string
 		var o owner
-		if err := rows.Scan(&ext, &o.tenant, &o.account, &o.env, &o.project, &o.client); err != nil {
+		if err := rows.Scan(&ext, &o.tenant, &o.account, &o.env, &o.project, &o.client, &o.proven); err != nil {
 			rows.Close()
 			return LoadResult{}, err
 		}
 		// Keel's payers attribute only platform-owned accounts; a client
-		// payer only its own Tenant's client-owned ones.
+		// payer only its own Tenant's client-owned ones, once that Tenant has
+		// proved a payer (#261).
 		switch {
-		case (l.Tenant == "" && !o.client) || (o.client && *o.tenant == l.Tenant):
+		case (l.Tenant == "" && !o.client) || (o.client && *o.tenant == l.Tenant && o.proven):
 			owners[ext] = o
 		case l.Tenant == "":
 			clientOnOurs[ext] = true

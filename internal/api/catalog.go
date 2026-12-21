@@ -359,6 +359,23 @@ func mountCatalog(mux Mux, c *catalog.Service, a auth.Authenticator) {
 		writeJSON(w, http.StatusOK, items(out))
 		return nil
 	}))
+	// Frees an account id that a client Tenant claimed (#261); home Tenant only.
+	mux.Handle("POST /v1/tenants/{tenant}/cloud-accounts/release", authed(a, []string{"tenant"}, func(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+		var in struct {
+			Provider   string `json:"provider"`
+			ExternalID string `json:"external_id"`
+			Why        string `json:"why"`
+		}
+		if err := decode(r, &in); err != nil {
+			return err
+		}
+		out, err := c.ReleaseClientAccount(r.Context(), p, r.PathValue("tenant"), in.Provider, in.ExternalID, in.Why)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, out)
+		return nil
+	}))
 	mux.Handle("POST /v1/tenants/{tenant}/cloud-accounts/{account}/archive", authed(a, []string{"tenant", "account"}, func(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 		var in struct{ Why string }
 		if err := decode(r, &in); err != nil {

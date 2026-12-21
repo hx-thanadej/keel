@@ -32,6 +32,7 @@
     "keel.cloud_account.client_payer_set",
     "keel.cloud_account.created",
     "keel.cloud_account.ownership_changed",
+    "keel.cloud_account.released",
     "keel.cloud_account.unarchived",
     "keel.cloud_accounts.discovered",
     "keel.cloud_connection.created",

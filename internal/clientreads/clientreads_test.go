@@ -84,6 +84,7 @@ func addClient(t *testing.T, s *store.Store, slug, payer, member string) client 
 			c.tenant, c.env, member, role(member))
 		return err
 	}))
+	storetest.ProveClientPayer(t, s, c.tenant, c.payerAccount, "aws")
 	return c
 }
 

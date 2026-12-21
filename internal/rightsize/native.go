@@ -134,7 +134,7 @@ func (s Service) Import(ctx context.Context, recs []Recommendation) (ImportResul
 		}
 		tenant := *home
 		var t, project, env *string
-		err := pool.QueryRow(ctx, `SELECT tenant_id::text, project_id::text, environment_id::text FROM account_owners($1, ARRAY[$2])`, r.Provider, r.AccountID).Scan(&t, &project, &env)
+		err := pool.QueryRow(ctx, `SELECT tenant_id::text, project_id::text, environment_id::text FROM account_owners($1, ARRAY[$2]) WHERE proven`, r.Provider, r.AccountID).Scan(&t, &project, &env)
 		switch {
 		case err == nil && t != nil:
 			tenant, r.ProjectID, r.EnvironmentID = *t, project, env
@@ -165,7 +165,7 @@ func (s Service) ImportForClient(ctx context.Context, tenant, payer string, recs
 		}
 		var t, project, env *string
 		var client bool
-		err := pool.QueryRow(ctx, `SELECT tenant_id::text, project_id::text, environment_id::text, ownership = 'client' FROM account_owners($1, ARRAY[$2])`,
+		err := pool.QueryRow(ctx, `SELECT tenant_id::text, project_id::text, environment_id::text, ownership = 'client' AND proven FROM account_owners($1, ARRAY[$2])`,
 			r.Provider, r.AccountID).Scan(&t, &project, &env, &client)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (!client || t == nil || *t != tenant)) {
 			res.Dropped++

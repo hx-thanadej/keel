@@ -38,6 +38,7 @@ export const activityTypes: Record<string, string> = {
   'keel.cloud_account.client_payer_set': 'set up a client payer account',
   'keel.cloud_account.created': 'registered a cloud account',
   'keel.cloud_account.ownership_changed': 'changed who owns a cloud account',
+  'keel.cloud_account.released': 'released a cloud account that another organisation had claimed',
   'keel.cloud_account.unarchived': 'restored a cloud account',
   'keel.cloud_accounts.discovered': 'looked for cloud accounts',
   'keel.cloud_connection.created': 'added the Tencent connection',

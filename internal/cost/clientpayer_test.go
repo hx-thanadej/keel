@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hx-thanadej/keel/internal/cost"
+	"github.com/hx-thanadej/keel/internal/store/storetest"
 )
 
 type clientTenant struct {
@@ -462,5 +463,31 @@ func TestClientPayerBlockedSyncRaisedInItsTenant(t *testing.T) {
 	must(t, err)
 	if title := openFinding(t, w, c1.id, fp); title != "" {
 		t.Errorf("blocked Finding still open after the period loaded: %s", title)
+	}
+}
+
+// A client payer's lines are attributed to its Tenant's client-owned accounts only once that Tenant has proved a
+// payer: Keel assumed its role with the ExternalId (#261). Before that, the lines are dropped and counted.
+func TestUnprovenClientTenantKeepsNothingFromItsOwnPayer(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	c := addClient(t, w, "tencent", "c1", "300000000001", "300000000011", "c1-bills-1250000001")
+	lines, err := cost.ParseFOCUS(bill(t, c.payer, billRow{sub: c.member, cost: "7.00"}))
+	must(t, err)
+	load := cost.Load{Provider: "tencent", BillingAccountID: c.payer, BillingPeriod: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
+		Source: "test", Lines: lines, Tenant: c.id}
+
+	res, err := (&cost.Ingester{Store: w.s}).Load(ctx, load)
+	must(t, err)
+	if res.Dropped != 1 || len(facts(t, w, c.id)) != 0 {
+		t.Fatalf("before any proof: dropped %d, facts %v, want the line dropped", res.Dropped, facts(t, w, c.id))
+	}
+
+	storetest.ProveClientPayer(t, w.s, c.id, c.payerAccount, "tencent")
+	load.Source = "test-2"
+	res, err = (&cost.Ingester{Store: w.s}).Load(ctx, load)
+	must(t, err)
+	if res.Dropped != 0 || len(facts(t, w, c.id)) != 1 {
+		t.Fatalf("after the proof: dropped %d, facts %v, want the line kept", res.Dropped, facts(t, w, c.id))
 	}
 }

@@ -125,6 +125,11 @@ func (s *Service) SetCloudAccountOwnership(ctx context.Context, p auth.Principal
 		if err := checkOwnership(provider, o, role); err != nil {
 			return err
 		}
+		// Platform-owned means Keel's own account: its payer's lines attribute to it. Only the home organisation says
+		// so, as when it registers one (#261); otherwise a client claim could be flipped into one.
+		if o == OwnershipPlatform && was != OwnershipPlatform && !p.Home {
+			return fmt.Errorf("%w: only the home organisation marks an account as one Keel runs", ErrForbidden)
+		}
 		if o == OwnershipClient && was != OwnershipClient {
 			if err := noOpenGrants(ctx, tx, id); err != nil {
 				return err
