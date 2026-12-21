@@ -41,7 +41,7 @@ describe('Savings states the currency every amount is in', () => {
 
   it('names the one currency the totals are in, and has no notice when everything converts', async () => {
     const line = await show({ ...base, items: [item({ recommended: '40.00' })] })
-    expect(screen.getByText('Totals are in USD, converted at today’s exchange rate.')).toBeTruthy()
+    expect(screen.getByText(/^Totals are in USD, converted at today’s exchange rate\. Each amount is rounded for display, so a total can differ by a cent or two/)).toBeTruthy()
     expect(line.textContent).not.toContain('converted from')
     expect(screen.queryByText(/no exchange rate/)).toBeNull()
   })
