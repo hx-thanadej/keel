@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { connections, type CloudConnection, type ConnectionKeys } from './api'
+import { connections, type CloudConnection, type ConnectionChange, type ConnectionKeys } from './api'
 import { BillSyncSection } from './BillSyncStatus'
 import { actorName } from './activityLabels'
 import { Moment } from './Moment'
@@ -61,6 +61,7 @@ function ConnectionCard({
   const [error, setError] = useState<string>()
   const [tested, setTested] = useState<string>()
   const [rotating, setRotating] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [dialog, ask] = useDialog()
 
   const run = async (fn: () => Promise<void>) => {
@@ -152,6 +153,9 @@ function ConnectionCard({
         <button type="button" className="primary" onClick={test} disabled={busy} aria-busy={busy}>
           {busy ? 'Testing…' : 'Test connection'}
         </button>
+        <button type="button" className="secondary" onClick={() => setEditing((e) => !e)} disabled={busy} aria-expanded={editing}>
+          Edit settings
+        </button>
         <button type="button" className="secondary" onClick={() => setRotating((r) => !r)} disabled={busy} aria-expanded={rotating}>
           Rotate keys
         </button>
@@ -160,9 +164,82 @@ function ConnectionCard({
         </button>
       </div>
       <FormStatus ok={tested} />
+      {editing && (
+        <EditSettings
+          connection={c}
+          onSaved={(next) => {
+            onChange(next)
+            setEditing(false)
+            setTested(undefined)
+          }}
+        />
+      )}
       {rotating && <KeyFields label="New " submit="Save new keys" onSubmit={rotate} />}
       {dialog}
     </article>
+  )
+}
+
+/** The settings that are not secret. Only what changed is sent, and the keys are never part of this form. */
+function EditSettings({ connection: c, onSaved }: { connection: CloudConnection; onSaved: (c: CloudConnection) => void }) {
+  const [name, setName] = useState(c.name)
+  const [payer, setPayer] = useState(c.payer_uin)
+  const [region, setRegion] = useState(c.default_region)
+  const [orgRegion, setOrgRegion] = useState(c.org_region)
+  const [memberRole, setMemberRole] = useState(c.member_role)
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const errors = useFieldErrors()
+  const problem = {
+    name: name.trim() ? null : 'Give the connection a name.',
+    payer: /^[0-9]{5,20}$/.test(payer.trim()) ? null : 'The payer UIN is the account number: digits only, 5 to 20 of them.',
+    region: region.trim() ? null : 'Enter the region Keel should call, for example ap-bangkok.',
+  }
+  const change: ConnectionChange = {}
+  if (name.trim() !== c.name) change.name = name.trim()
+  if (payer.trim() !== c.payer_uin) change.payer_uin = payer.trim()
+  if (region.trim() !== c.default_region) change.default_region = region.trim()
+  if (orgRegion.trim() !== c.org_region) change.org_region = orgRegion.trim()
+  if (memberRole.trim() !== c.member_role) change.member_role = memberRole.trim()
+  const unchanged = Object.keys(change).length === 0
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(undefined)
+    if (!errors.attempt(problem, e) || unchanged) return
+    setBusy(true)
+    try {
+      onSaved(await connections.update(c.id, change))
+    } catch (err) {
+      setError(message(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form className="card form" noValidate onSubmit={save} aria-label={`Edit ${c.name}`}>
+      <Field label="Name" error={errors.shows('name') ? problem.name : null}>
+        {(p) => <input {...p} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => errors.leave('name')} required maxLength={100} />}
+      </Field>
+      <Field label="Payer UIN" help="The account number of the Tencent account that pays the bills." error={errors.shows('payer') ? problem.payer : null}>
+        {(p) => <input {...p} value={payer} onChange={(e) => setPayer(e.target.value)} onBlur={() => errors.leave('payer')} required pattern="[0-9]{5,20}" inputMode="numeric" />}
+      </Field>
+      <Field label="Default region" error={errors.shows('region') ? problem.region : null}>
+        {(p) => <input {...p} value={region} onChange={(e) => setRegion(e.target.value)} onBlur={() => errors.leave('region')} required />}
+      </Field>
+      <Field label="Organisation region" optional help="Blank if you do not use a Tencent Cloud Organization.">
+        {(p) => <input {...p} value={orgRegion} onChange={(e) => setOrgRegion(e.target.value)} />}
+      </Field>
+      <Field label="Member role" optional help="The role Keel assumes in each member account to read it. Blank if Keel should not read member accounts.">
+        {(p) => <input {...p} value={memberRole} onChange={(e) => setMemberRole(e.target.value)} />}
+      </Field>
+      <FormStatus error={error} />
+      <div className="actions">
+        <button className="primary" type="submit" disabled={busy || unchanged}>
+          {busy ? 'Saving…' : 'Save settings'}
+        </button>
+      </div>
+    </form>
   )
 }
 

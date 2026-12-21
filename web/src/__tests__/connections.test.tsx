@@ -145,6 +145,37 @@ describe('cloud connections (ADR-0022)', () => {
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
   })
 
+  it('edits the settings without touching the keys, and sends only what changed (#276)', async () => {
+    const calls = mockFetch({
+      'GET /v1/cloud-connections': { items: [conn] },
+      'PATCH /v1/cloud-connections/c-1': (c: Call) => ({ ...conn, ...(c.body as object) }),
+    })
+    render(<ConnectionsView />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit settings' }))
+    const form = screen.getByRole('form', { name: 'Edit HarmonyX payer' })
+    expect(within(form).queryByLabelText(/Secret/)).toBeNull() // no key fields here
+    expect((within(form).getByRole('button', { name: 'Save settings' }) as HTMLButtonElement).disabled).toBe(true) // nothing changed yet
+    const role = within(form).getByLabelText(/Member role/)
+    await userEvent.clear(role)
+    await userEvent.type(role, 'KeelReadOnly')
+    await userEvent.click(within(form).getByRole('button', { name: 'Save settings' }))
+    expect(await screen.findByText('KeelReadOnly')).toBeTruthy()
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ member_role: 'KeelReadOnly' })
+    expect(screen.queryByRole('form', { name: 'Edit HarmonyX payer' })).toBeNull() // closes after saving
+  })
+
+  it('refuses a payer UIN that is not digits before it calls the server', async () => {
+    const calls = mockFetch({ 'GET /v1/cloud-connections': { items: [conn] }, 'PATCH /v1/cloud-connections/c-1': {} })
+    render(<ConnectionsView />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit settings' }))
+    const payer = screen.getByLabelText(/Payer UIN/)
+    await userEvent.clear(payer)
+    await userEvent.type(payer, 'abc')
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    expect(await screen.findByText(/digits only/)).toBeTruthy()
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+  })
+
   it('keeps the typed keys when the replace dialog is cancelled, and forgets them once they are saved', async () => {
     const calls = mockFetch({
       'GET /v1/cloud-connections': { items: [conn] },
