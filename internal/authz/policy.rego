@@ -28,6 +28,7 @@ rules := {
 	"cloud_account.update": {"platform_admin"},
 	"cloud_account.archive": {"platform_admin"},
 	"cloud_account.unarchive": {"platform_admin"},
+	"cloud_account.release": {"platform_admin"},
 	"cloud_account.rotate_external_id": {"platform_admin"},
 	"service.read": read_roles,
 	"service.create": {"platform_admin", "team_lead", "engineer"},

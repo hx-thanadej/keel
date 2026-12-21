@@ -115,6 +115,7 @@ var (
 	CloudAccountClientPayerSet               = typ("keel.cloud_account.client_payer_set")
 	CloudAccountCreated                      = typ("keel.cloud_account.created")
 	CloudAccountOwnershipChanged             = typ("keel.cloud_account.ownership_changed")
+	CloudAccountReleased                     = typ("keel.cloud_account.released")
 	CloudAccountUnarchived                   = typ("keel.cloud_account.unarchived")
 	CloudAccountsDiscovered                  = typ("keel.cloud_accounts.discovered")
 	CloudConnectionCreated                   = typ("keel.cloud_connection.created")

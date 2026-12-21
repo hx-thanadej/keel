@@ -198,7 +198,7 @@ func (s *Sync) findings(ctx context.Context, p cost.ClientPayer, fs []Finding, r
 		ids = append(ids, f.Account)
 	}
 	rows, err := s.Store.AppPool().Query(ctx, `SELECT external_id, project_id::text, environment_id::text FROM account_owners($1, $2)
-		WHERE ownership = 'client' AND tenant_id = $3`, s.Provider, ids, p.TenantID)
+		WHERE ownership = 'client' AND proven AND tenant_id = $3`, s.Provider, ids, p.TenantID)
 	if err != nil {
 		return err
 	}

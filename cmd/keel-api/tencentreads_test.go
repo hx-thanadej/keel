@@ -19,6 +19,7 @@ import (
 	"github.com/hx-thanadej/keel/internal/clientreads"
 	"github.com/hx-thanadej/keel/internal/cost"
 	"github.com/hx-thanadej/keel/internal/rightsize"
+	"github.com/hx-thanadej/keel/internal/store/storetest"
 	"github.com/hx-thanadej/keel/internal/utilisation"
 )
 
@@ -136,6 +137,7 @@ func tencentReadsWorld(t *testing.T) (clientWorld, cost.ClientPayer) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	storetest.ProveClientPayer(t, c.st, c.tenant, c.account, "tencent") // the payer's role has been assumed (#261)
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	byPeriod := map[time.Time][]cost.Line{}
 	for d := today.AddDate(0, 0, -30); d.Before(today); d = d.AddDate(0, 0, 1) {

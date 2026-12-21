@@ -225,6 +225,7 @@ export const deniedActions: Record<string, string> = {
   'cloud_account.archive': 'archive a cloud account',
   'cloud_account.create': 'register a cloud account',
   'cloud_account.discover': 'look for cloud accounts',
+  'cloud_account.release': 'release a cloud account that an organisation claimed',
   'cloud_account.rotate_external_id': 'rotate the external ID of a client payer account',
   'cloud_account.unarchive': 'restore a cloud account',
   'cloud_account.update': 'update a cloud account',
