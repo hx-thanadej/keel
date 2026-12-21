@@ -103,7 +103,7 @@ func (s Service) Submit(ctx context.Context, tenant, release string, bundle []by
 				outcome = activity.Failure
 				detail = fmt.Sprintf("%s %s: FAILED %s (%s)", img.Name, img.Digest[:19], failed(checks), PolicyVersion)
 			}
-			_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/attest", Type: "keel.release.verified", Subject: "release/" + release,
+			_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/attest", Type: activity.ReleaseVerified, Subject: "release/" + release,
 				Operation: "VerifyProvenance", Kind: activity.Create, Actor: by, Outcome: outcome, StatusDetail: detail,
 				Resources: []activity.Resource{{Type: "release", UID: release}, {Type: "attestation", UID: a.ID}}})
 			return err

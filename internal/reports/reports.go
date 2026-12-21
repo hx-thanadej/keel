@@ -342,7 +342,7 @@ func (s Service) generate(ctx context.Context, tenant string, period time.Time, 
 		if inserted {
 			kind = activity.Create
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/reports", Type: "keel.report.generated",
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/reports", Type: activity.ReportGenerated,
 			Subject: "tenant/" + tenant + "/reports/" + r.Period, Operation: "GenerateReport", Kind: kind, Actor: by,
 			Outcome: activity.Success, StatusDetail: fmt.Sprintf("monthly report %s: %d budgets, %d deployments, final %v", r.Period, len(r.Budgets), r.DORA.Deployments, r.Final)})
 		return err

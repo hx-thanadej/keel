@@ -153,7 +153,7 @@ func (m Mirror) tenant(ctx context.Context, tenant string, rep *MirrorReport) er
 		}
 		rep.Deleted++
 		if err := m.save(ctx, tenant, x.budgetID, x.provider, `UPDATE budget_mirrors SET deleted_at = now() WHERE budget_id = $1 AND provider = $2`,
-			"keel.budget.mirror_deleted", "", x.budgetID, x.provider); err != nil {
+			activity.BudgetMirrorDeleted, "", x.budgetID, x.provider); err != nil {
 			return err
 		}
 	}
@@ -177,7 +177,7 @@ func (m Mirror) tenant(ctx context.Context, tenant string, rep *MirrorReport) er
 			rep.Created++
 			if err := m.save(ctx, tenant, b.ID, provider, `INSERT INTO budget_mirrors (tenant_id, budget_id, provider, native_id, spec) VALUES (current_tenant_id(), $1, $2, $3, $4)
 				ON CONFLICT (budget_id, provider) DO UPDATE SET native_id = excluded.native_id, spec = excluded.spec, synced_at = now(), deleted_at = NULL, last_drift = NULL`,
-				"keel.budget.mirror_created", provider+" budget "+id, b.ID, provider, id, specJSON); err != nil {
+				activity.BudgetMirrorCreated, provider+" budget "+id, b.ID, provider, id, specJSON); err != nil {
 				return err
 			}
 			continue
@@ -195,7 +195,7 @@ func (m Mirror) tenant(ctx context.Context, tenant string, rep *MirrorReport) er
 			drift := fmt.Sprintf("%s budget %s was deleted outside Keel; recreated as %s", provider, cur.nativeID, id)
 			rep.Drift = append(rep.Drift, drift)
 			if err := m.save(ctx, tenant, b.ID, provider, `UPDATE budget_mirrors SET native_id = $3, spec = $4, synced_at = now(), last_drift = $5 WHERE budget_id = $1 AND provider = $2`,
-				"keel.budget.mirror_recreated", drift, b.ID, provider, id, specJSON, drift); err != nil {
+				activity.BudgetMirrorRecreated, drift, b.ID, provider, id, specJSON, drift); err != nil {
 				return err
 			}
 			continue
@@ -211,7 +211,7 @@ func (m Mirror) tenant(ctx context.Context, tenant string, rep *MirrorReport) er
 		drift := fmt.Sprintf("%s budget %s differed (%s); corrected", provider, cur.nativeID, strings.Join(reasons, ", "))
 		rep.Drift = append(rep.Drift, drift)
 		if err := m.save(ctx, tenant, b.ID, provider, `UPDATE budget_mirrors SET spec = $3, synced_at = now(), last_drift = $4 WHERE budget_id = $1 AND provider = $2`,
-			"keel.budget.mirror_drift_corrected", drift, b.ID, provider, specJSON, drift); err != nil {
+			activity.BudgetMirrorDriftCorrected, drift, b.ID, provider, specJSON, drift); err != nil {
 			return err
 		}
 	}
@@ -272,7 +272,7 @@ func (m Mirror) spec(ctx context.Context, tenant string, b Budget, provider stri
 	return s, ok, err
 }
 
-func (m Mirror) save(ctx context.Context, tenant, budgetID, provider, sql, actType, detail string, args ...any) error {
+func (m Mirror) save(ctx context.Context, tenant, budgetID, provider, sql string, actType activity.Type, detail string, args ...any) error {
 	return m.Service.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, sql, args...); err != nil {
 			return err

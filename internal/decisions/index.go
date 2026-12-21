@@ -98,14 +98,15 @@ func (ix Indexer) Run(ctx context.Context) (Result, error) {
 						tenant, sv.id, r.Path, r.Number, r.Title, r.Status, r.Date, r.SupersededBy, url); err != nil {
 						return err
 					}
-					typ, detail := "", ""
+					var typ activity.Type
+					var detail string
 					switch {
 					case prev == nil:
-						typ, detail = "keel.decision.recorded", fmt.Sprintf("%s (%s)", r.Title, r.Status)
+						typ, detail = activity.DecisionRecorded, fmt.Sprintf("%s (%s)", r.Title, r.Status)
 					case *prev != r.Status:
-						typ, detail = "keel.decision.status_changed", fmt.Sprintf("%s: %s → %s", r.Title, *prev, r.Status)
+						typ, detail = activity.DecisionStatusChanged, fmt.Sprintf("%s: %s → %s", r.Title, *prev, r.Status)
 					}
-					if typ == "" {
+					if typ.IsZero() {
 						continue
 					}
 					res.Changed++

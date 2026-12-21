@@ -209,7 +209,7 @@ func (s *Syncer) upsert(ctx context.Context, r Repo, c Component, rep *Report) s
 		}
 		rep.Upserted++
 		_, err = activity.Record(ctx, tx, activity.Activity{
-			TenantID: *tenant, Source: "keel/catalog-sync", Type: "keel.service.synced", Subject: "service/" + id,
+			TenantID: *tenant, Source: "keel/catalog-sync", Type: activity.ServiceSynced, Subject: "service/" + id,
 			Operation: "SyncService", Kind: activity.Update, Actor: actor,
 			Resources: []activity.Resource{{Type: "service", UID: id, OwnerTeam: team}},
 			Why:       activity.Why{Reason: "catalog-info.yaml in " + r.FullName}, Outcome: activity.Success,

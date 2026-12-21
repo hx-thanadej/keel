@@ -179,7 +179,7 @@ func flagRegression(ctx context.Context, tx pgx.Tx, tenant string, a applied, wh
 			return err
 		}
 	}
-	return record(ctx, tx, tenant, a.id, "keel.recommendation.regression", "FlagRegression", activity.Update, keelActor, why)
+	return record(ctx, tx, tenant, a.id, activity.RecommendationRegression, "FlagRegression", activity.Update, keelActor, why)
 }
 
 // SavingsItem is one applied recommendation in a summary. Recommended and

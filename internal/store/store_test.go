@@ -205,7 +205,7 @@ func seed(t *testing.T, s *store.Store, slug string) fixture {
 			return err
 		}
 		_, err := activity.Record(ctx, tx, activity.Activity{
-			TenantID: f.tenant, Source: "test", Type: "test.seeded", Operation: "Seed",
+			TenantID: f.tenant, Source: "test", Type: activity.ForTest("test.seeded"), Operation: "Seed",
 			Kind: activity.Create, Actor: activity.Actor{Type: activity.ActorKeel, UID: "keel:test"}, Outcome: activity.Success,
 		})
 		return err

@@ -244,7 +244,7 @@ func (s Syncer) syncService(ctx context.Context, tenant string, v svcRow, repo s
 		detail := fmt.Sprintf("%s: code scanning %s, dependabot %s (%d), secret scanning %s (%d); %d new, %d resolved",
 			repo, codeDetail, detailStatus(st.Dependabot, depErr), len(deps),
 			detailStatus(st.SecretScanning, secErr), len(secrets), raised, resolved)
-		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/ghalerts", Type: "keel.ghalerts.synced", Subject: "service/" + v.id,
+		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/ghalerts", Type: activity.GHAlertsSynced, Subject: "service/" + v.id,
 			Operation: "SyncGitHubAlerts", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
 			Resources:    []activity.Resource{{Type: "service", UID: v.id, OwnerTeam: v.team}},
 			StatusDetail: detail})

@@ -209,7 +209,7 @@ func (s *Service) register(ctx context.Context, tx pgx.Tx, p auth.Principal, ten
 		return err
 	}
 	r = pl.r
-	log := func(action, typ, op, resType, id, team string) error {
+	log := func(action string, typ activity.Type, op, resType, id, team string) error {
 		_, err := activity.Record(ctx, tx, activity.Activity{
 			TenantID: tenantID, Source: "keel/catalog", Type: typ, Subject: resType + "/" + id, Operation: op, Kind: activity.Create,
 			Actor: actorOf(p), Resources: []activity.Resource{{Type: resType, UID: id, OwnerTeam: team}},
@@ -240,7 +240,7 @@ func (s *Service) register(ctx context.Context, tx pgx.Tx, p auth.Principal, ten
 				return err
 			}
 			o.ProjectCreated = true
-			if err := log("project.create", "keel.project.created", "CreateProject", "project", pl.projectID, teamID); err != nil {
+			if err := log("project.create", activity.ProjectCreated, "CreateProject", "project", pl.projectID, teamID); err != nil {
 				return err
 			}
 		}
@@ -250,7 +250,7 @@ func (s *Service) register(ctx context.Context, tx pgx.Tx, p auth.Principal, ten
 				return err
 			}
 			o.EnvironmentCreated = true
-			if err := log("environment.create", "keel.environment.created", "CreateEnvironment", "environment", pl.envID, pl.team); err != nil {
+			if err := log("environment.create", activity.EnvironmentCreated, "CreateEnvironment", "environment", pl.envID, pl.team); err != nil {
 				return err
 			}
 		}
@@ -277,7 +277,7 @@ func (s *Service) register(ctx context.Context, tx pgx.Tx, p auth.Principal, ten
 		return err
 	}
 	o.Status, o.CloudAccount = Registered, &a
-	return log("cloud_account.create", "keel.cloud_account.created", "CreateCloudAccount", "cloud_account", a.ID, "")
+	return log("cloud_account.create", activity.CloudAccountCreated, "CreateCloudAccount", "cloud_account", a.ID, "")
 }
 
 func equalPtr(a, b *string) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }

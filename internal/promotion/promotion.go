@@ -137,7 +137,7 @@ func render(tmpl, project, env, service string) string {
 	return strings.NewReplacer("{project}", project, "{env}", env, "{service}", service).Replace(tmpl)
 }
 
-func record(ctx context.Context, tx pgx.Tx, tenant, typ, op, subject string, kind activity.Kind, outcome activity.Outcome, by activity.Actor, detail string, res ...activity.Resource) error {
+func record(ctx context.Context, tx pgx.Tx, tenant string, typ activity.Type, op, subject string, kind activity.Kind, outcome activity.Outcome, by activity.Actor, detail string, res ...activity.Resource) error {
 	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/promotion", Type: typ, Subject: subject, Operation: op,
 		Kind: kind, Actor: by, Outcome: outcome, Resources: res, StatusDetail: detail, Why: activity.Why{Reason: detail}})
 	return err
@@ -181,7 +181,7 @@ func (s *Service) CreateRelease(ctx context.Context, tenant, service, version st
 			return err
 		}
 		r.Images = images
-		return record(ctx, tx, tenant, "keel.release.created", "CreateRelease", "release/"+r.ID, activity.Create, activity.Success, by,
+		return record(ctx, tx, tenant, activity.ReleaseCreated, "CreateRelease", "release/"+r.ID, activity.Create, activity.Success, by,
 			fmt.Sprintf("%s with %d image(s) from %s", version, len(images), orNone(commit)), activity.Resource{Type: "release", UID: r.ID}, activity.Resource{Type: "service", UID: service})
 	})
 	return r, err
@@ -354,7 +354,7 @@ func (s *Service) Promote(ctx context.Context, tenant, releaseID, env string, by
 		if !d.Allow {
 			outcome, detail = activity.Failure, detail+" ("+strings.Join(d.Reasons, "; ")+")"
 		}
-		return record(ctx, tx, tenant, "keel.promotion.requested", "RequestPromotion", "promotion/"+p.ID, activity.Create, outcome, by, detail+" ["+d.Policy+"]",
+		return record(ctx, tx, tenant, activity.PromotionRequested, "RequestPromotion", "promotion/"+p.ID, activity.Create, outcome, by, detail+" ["+d.Policy+"]",
 			activity.Resource{Type: "promotion", UID: p.ID}, activity.Resource{Type: "release", UID: releaseID}, activity.Resource{Type: "environment", UID: env})
 	})
 	if err != nil || p.State != "pr_open" || p.PRURL != nil {
@@ -399,7 +399,7 @@ func (s *Service) Approve(ctx context.Context, tenant, id string, by activity.Ac
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, "keel.promotion.approved", "ApprovePromotion", "promotion/"+id, activity.Update, activity.Success, by,
+		return record(ctx, tx, tenant, activity.PromotionApproved, "ApprovePromotion", "promotion/"+id, activity.Update, activity.Success, by,
 			fmt.Sprintf("%s %s → %s approved; policy: %s", f.serviceSlug, f.release.Version, f.envName, state), activity.Resource{Type: "promotion", UID: id})
 	})
 	if err != nil || p.State != "pr_open" {
@@ -417,13 +417,13 @@ func (s *Service) openPR(ctx context.Context, tenant string, p Promotion, f fact
 			if e != nil {
 				return e
 			}
-			return record(ctx, tx, tenant, "keel.promotion.failed", "OpenPromotionPR", "promotion/"+p.ID, activity.Update, activity.Failure, keelActor, err.Error(), activity.Resource{Type: "promotion", UID: p.ID})
+			return record(ctx, tx, tenant, activity.PromotionFailed, "OpenPromotionPR", "promotion/"+p.ID, activity.Update, activity.Failure, keelActor, err.Error(), activity.Resource{Type: "promotion", UID: p.ID})
 		}
 		p, e = scanPromotion(tx.QueryRow(ctx, `UPDATE promotions SET pr_url = $2, pr_opened_at = now(), updated_at = now() WHERE id = $1 RETURNING `+promoCols, p.ID, url))
 		if e != nil {
 			return e
 		}
-		return record(ctx, tx, tenant, "keel.promotion.pr_opened", "OpenPromotionPR", "promotion/"+p.ID, activity.Update, activity.Success, keelActor, url, activity.Resource{Type: "promotion", UID: p.ID})
+		return record(ctx, tx, tenant, activity.PromotionPROpened, "OpenPromotionPR", "promotion/"+p.ID, activity.Update, activity.Success, keelActor, url, activity.Resource{Type: "promotion", UID: p.ID})
 	})
 }
 

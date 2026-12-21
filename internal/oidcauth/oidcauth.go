@@ -298,9 +298,9 @@ func stringList(v any) []string {
 }
 
 func signInActivity(i idp, subject string, p auth.Principal, outcome activity.Outcome, detail string) activity.Activity {
-	typ, op := "keel.session.signed_in", "SignIn"
+	typ, op := activity.SessionSignedIn, "SignIn"
 	if outcome == activity.Failure {
-		typ = "keel.session.sign_in_failed"
+		typ = activity.SessionSignInFailed
 	}
 	return activity.Activity{
 		TenantID: i.TenantID, Source: "keel/auth", Type: typ, Subject: "identity_provider/" + i.ID, Operation: op,
@@ -326,7 +326,7 @@ func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
 				if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = now() WHERE id_hash = $1`, sum[:]); err != nil {
 					return err
 				}
-				_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/auth", Type: "keel.session.signed_out",
+				_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/auth", Type: activity.SessionSignedOut,
 					Operation: "SignOut", Kind: activity.Other, Actor: activity.Actor{Type: activity.ActorHuman, UID: p.Subject}, Outcome: activity.Success})
 				return err
 			})

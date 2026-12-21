@@ -365,7 +365,7 @@ func (r Reconciler) record(ctx context.Context, rep Report) error {
 					fixed++
 				}
 			}
-			_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/github-governance", Type: "keel.github_governance.reconciled",
+			_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/github-governance", Type: activity.GitHubGovernanceReconciled,
 				Subject: "github/" + rep.Owner, Operation: "ReconcileGitHub", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
 				Resources:    []activity.Resource{{Type: "github_owner", UID: rep.Owner}},
 				StatusDetail: fmt.Sprintf("%s plan %s (%s): %d repos, %d drift, %d restored", rep.Version, rep.Plan, rep.Mode, rep.Repos, len(rep.Items), fixed)})

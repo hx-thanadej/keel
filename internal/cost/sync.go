@@ -142,7 +142,7 @@ func (b *BillSync) run(ctx context.Context, home, blockedIn string, now func() t
 	finalPeriods := map[time.Time]bool{}
 	notFOCUS := map[string]bool{} // Activity subjects of files already skipped
 	err = b.Ingester.Store.InTenant(ctx, home, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT subject FROM activities WHERE type = $1`, notFOCUSType)
+		rows, err := tx.Query(ctx, `SELECT subject FROM activities WHERE type = $1`, notFOCUSType.String())
 		if err != nil {
 			return err
 		}
@@ -335,7 +335,7 @@ func (b *BillSync) run(ctx context.Context, home, blockedIn string, now func() t
 		}
 		if overlap != nil {
 			title := fmt.Sprintf("%s bill sync blocked for %s %s: %s and %s %s", b.Provider, b.BillingAccountID, p.Format("2006-01"), pair[0], pair[1], b.overlapHint())
-			changed, err := b.block(ctx, blockedIn, p, files, title, "keel.cost.bill_files_overlap", overlap, now())
+			changed, err := b.block(ctx, blockedIn, p, files, title, activity.CostBillFilesOverlap, overlap, now())
 			if err != nil {
 				return rep, nil, err
 			}
@@ -401,7 +401,7 @@ func (b *BillSync) resolveBlocked(ctx context.Context, tenant string, period, no
 // period's next load. It records an Activity of activityType and reports
 // changed only when the Finding is new or the period's files or cause
 // differ from those it last saw, so a period retried every hour alerts once.
-func (b *BillSync) block(ctx context.Context, tenant string, period time.Time, files []string, title, activityType string, cause error, now time.Time) (changed bool, err error) {
+func (b *BillSync) block(ctx context.Context, tenant string, period time.Time, files []string, title string, activityType activity.Type, cause error, now time.Time) (changed bool, err error) {
 	fp := b.blockedFingerprint(period)
 	month := period.Format("2006-01")
 	err = b.Ingester.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
@@ -434,7 +434,7 @@ func (b *BillSync) block(ctx context.Context, tenant string, period time.Time, f
 	return changed, err
 }
 
-const notFOCUSType = "keel.cost.bill_file_skipped"
+var notFOCUSType = activity.CostBillFileSkipped
 
 // costAllocationBill rejects Tencent's Cost Allocation Bill (FOCUS), named
 // "<uin>-<date>-FOCUS-Cost Allocation Bill-Component-detail.zip" in Bill
@@ -515,7 +515,7 @@ func (b *BillSync) reconcile(ctx context.Context, home, loadID string, period ti
 			loadID, invTotal, ready, status, diff); err != nil {
 			return err
 		}
-		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: home, Source: "keel/cost", Type: "keel.cost.reconciled",
+		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: home, Source: "keel/cost", Type: activity.CostReconciled,
 			Subject: "cost_load/" + loadID, Operation: "ReconcileInvoice", Kind: activity.Read, Actor: actor, Outcome: outcome,
 			StatusDetail: status + ": " + detail})
 		return err

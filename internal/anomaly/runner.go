@@ -144,7 +144,7 @@ func (r *Runner) tenant(ctx context.Context, tx pgx.Tx, tenant string, asOf, now
 			continue
 		}
 		res.Raised++
-		if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/cost-anomaly", Type: "keel.finding.raised",
+		if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/cost-anomaly", Type: activity.FindingRaised,
 			Subject: "finding/" + id, Operation: "RaiseFinding", Kind: activity.Create, Actor: actor, Outcome: activity.Success,
 			Resources: []activity.Resource{{Type: "finding", UID: id}}, StatusDetail: v.Severity + ": " + title}); err != nil {
 			return err
@@ -186,7 +186,7 @@ func (r *Runner) tenant(ctx context.Context, tx pgx.Tx, tenant string, asOf, now
 			return err
 		}
 		res.Resolved++
-		if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/cost-anomaly", Type: "keel.finding.resolved",
+		if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/cost-anomaly", Type: activity.FindingResolved,
 			Subject: "finding/" + o.id, Operation: "ResolveFinding", Kind: activity.Update, Actor: actor, Outcome: activity.Success,
 			Resources: []activity.Resource{{Type: "finding", UID: o.id}}, StatusDetail: "auto: spend back within baseline for 3 days"}); err != nil {
 			return err

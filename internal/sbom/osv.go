@@ -270,7 +270,7 @@ func (m Matcher) Run(ctx context.Context) (MatchResult, error) {
 				}
 				res.Resolved += n
 			}
-			_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/osv", Type: "keel.osv.matched", Subject: "tenant/" + tenant,
+			_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/osv", Type: activity.OSVMatched, Subject: "tenant/" + tenant,
 				Operation: "MatchOSV", Kind: activity.Read, Actor: keelActor, Outcome: activity.Success,
 				StatusDetail: fmt.Sprintf("%d deployed components, %d advisories", len(purls), len(hits))})
 			return err

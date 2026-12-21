@@ -107,7 +107,7 @@ func (s Service) withdraw(ctx context.Context, tenant, source, origin string, li
 			if err := resolveFinding(ctx, tx, g.finding, why, now); err != nil {
 				return err
 			}
-			if err := record(ctx, tx, tenant, g.id, "keel.recommendation.withdrawn", "WithdrawRecommendation", activity.Update, keelActor, why); err != nil {
+			if err := record(ctx, tx, tenant, g.id, activity.RecommendationWithdrawn, "WithdrawRecommendation", activity.Update, keelActor, why); err != nil {
 				return err
 			}
 		}

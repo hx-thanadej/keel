@@ -135,7 +135,7 @@ func (s *Service) SetCloudAccountOwnership(ctx context.Context, p auth.Principal
 			return err
 		}
 		_, err := activity.Record(ctx, tx, activity.Activity{
-			TenantID: tenantID, Source: "keel/catalog", Type: "keel.cloud_account.ownership_changed",
+			TenantID: tenantID, Source: "keel/catalog", Type: activity.CloudAccountOwnershipChanged,
 			Subject: "cloud_account/" + id, Operation: w.operation, Kind: w.kind, Actor: actorOf(p),
 			Resources: []activity.Resource{{Type: "cloud_account", UID: id}},
 			Why:       activity.Why{Reason: why}, Outcome: activity.Success,

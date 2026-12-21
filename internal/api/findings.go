@@ -261,7 +261,7 @@ func mountFindings(mux Mux, a auth.Authenticator, c *catalog.Service, az catalog
 			if err != nil {
 				return err
 			}
-			_, err = activity.Record(r.Context(), tx, activity.Activity{TenantID: tenant, Source: "keel/findings", Type: "keel.finding.resolved",
+			_, err = activity.Record(r.Context(), tx, activity.Activity{TenantID: tenant, Source: "keel/findings", Type: activity.FindingResolved,
 				Subject: "finding/" + id, Operation: "ResolveFinding", Kind: activity.Update, Actor: actor(p), Outcome: activity.Success,
 				Resources: []activity.Resource{{Type: "finding", UID: id}}, Why: activity.Why{Reason: in.Resolution}})
 			return err

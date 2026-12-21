@@ -239,7 +239,7 @@ func (s Service) Submit(ctx context.Context, tenant, quarter string, answers map
 			WHERE kind = 'maturity_assessment_due' AND status = 'open' AND fingerprint = $1`, "maturity:"+quarter, a.SubmittedAt); err != nil {
 			return err
 		}
-		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/maturity", Type: "keel.maturity.assessed",
+		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/maturity", Type: activity.MaturityAssessed,
 			Subject: "tenant/" + tenant + "/maturity/" + quarter, Operation: "SubmitAssessment", Kind: activity.Update, Actor: by,
 			Outcome: activity.Success, StatusDetail: fmt.Sprintf("%s %s", quarter, q.Version)})
 		return err

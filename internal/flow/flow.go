@@ -181,7 +181,7 @@ func (e *Engine) Start(ctx context.Context, tenant, kind, subject string, input 
 			}
 		}
 		created = true
-		if err := record(ctx, tx, tenant, id, "keel.flow.started", "StartFlow", activity.Create, activity.Success, by, kind+" "+subject); err != nil {
+		if err := record(ctx, tx, tenant, id, activity.FlowStarted, "StartFlow", activity.Create, activity.Success, by, kind+" "+subject); err != nil {
 			return err
 		}
 		return e.enqueueStep(ctx, tx, tenant, id, 0, def)
@@ -216,7 +216,7 @@ func (e *Engine) Retry(ctx context.Context, tenant, id string, by activity.Actor
 		if _, err := tx.Exec(ctx, `UPDATE flow_steps SET state = 'pending', error = NULL WHERE flow_id = $1 AND seq = $2`, id, seq); err != nil {
 			return err
 		}
-		if err := record(ctx, tx, tenant, id, "keel.flow.retried", "RetryFlow", activity.Update, activity.Success, by, fmt.Sprintf("from step %s", def.Steps[seq].Name)); err != nil {
+		if err := record(ctx, tx, tenant, id, activity.FlowRetried, "RetryFlow", activity.Update, activity.Success, by, fmt.Sprintf("from step %s", def.Steps[seq].Name)); err != nil {
 			return err
 		}
 		return e.enqueueStep(ctx, tx, tenant, id, seq, def)
@@ -236,7 +236,7 @@ func (e *Engine) Cancel(ctx context.Context, tenant, id, reason string, by activ
 		if tag.RowsAffected() == 0 {
 			return ErrState
 		}
-		if err := record(ctx, tx, tenant, id, "keel.flow.cancel_requested", "CancelFlow", activity.Update, activity.Success, by, reason); err != nil {
+		if err := record(ctx, tx, tenant, id, activity.FlowCancelRequested, "CancelFlow", activity.Update, activity.Success, by, reason); err != nil {
 			return err
 		}
 		if e.client == nil {
@@ -382,13 +382,13 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 					return err
 				}
 			}
-			return record(ctx, tx, a.Tenant, a.FlowID, "keel.flow.step.failed", "RunFlowStep", activity.Update, activity.Failure, keelActor, step.Name+": "+doErr.Error())
+			return record(ctx, tx, a.Tenant, a.FlowID, activity.FlowStepFailed, "RunFlowStep", activity.Update, activity.Failure, keelActor, step.Name+": "+doErr.Error())
 		}
 		o, _ := json.Marshal(nonNil(out))
 		if _, err := tx.Exec(ctx, `UPDATE flow_steps SET state = 'succeeded', output = $3, error = NULL, finished_at = now() WHERE flow_id = $1 AND seq = $2`, a.FlowID, a.Seq, o); err != nil {
 			return err
 		}
-		if err := record(ctx, tx, a.Tenant, a.FlowID, "keel.flow.step.succeeded", "RunFlowStep", activity.Update, activity.Success, keelActor, step.Name); err != nil {
+		if err := record(ctx, tx, a.Tenant, a.FlowID, activity.FlowStepSucceeded, "RunFlowStep", activity.Update, activity.Success, keelActor, step.Name); err != nil {
 			return err
 		}
 		if state != "running" {
@@ -404,7 +404,7 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 		if _, err := tx.Exec(ctx, `UPDATE flows SET state = 'succeeded', updated_at = now(), finished_at = now() WHERE id = $1`, a.FlowID); err != nil {
 			return err
 		}
-		return record(ctx, tx, a.Tenant, a.FlowID, "keel.flow.succeeded", "CompleteFlow", activity.Update, activity.Success, keelActor, run.Kind+" "+run.Subject)
+		return record(ctx, tx, a.Tenant, a.FlowID, activity.FlowSucceeded, "CompleteFlow", activity.Update, activity.Success, keelActor, run.Kind+" "+run.Subject)
 	})
 	if err != nil {
 		return err
@@ -463,7 +463,7 @@ func (w *compensateWorker) Work(ctx context.Context, job *river.Job[compensateAr
 			if _, err := tx.Exec(ctx, `UPDATE flow_steps SET state = 'compensated', finished_at = now() WHERE flow_id = $1 AND seq = $2`, a.FlowID, s.Seq); err != nil {
 				return err
 			}
-			return record(ctx, tx, a.Tenant, a.FlowID, "keel.flow.step.compensated", "UndoFlowStep", activity.Update, activity.Success, keelActor, s.Name)
+			return record(ctx, tx, a.Tenant, a.FlowID, activity.FlowStepCompensated, "UndoFlowStep", activity.Update, activity.Success, keelActor, s.Name)
 		}); err != nil {
 			return err
 		}
@@ -472,11 +472,11 @@ func (w *compensateWorker) Work(ctx context.Context, job *river.Job[compensateAr
 		if _, err := tx.Exec(ctx, `UPDATE flows SET state = 'cancelled', updated_at = now(), finished_at = now() WHERE id = $1 AND state = 'cancelling'`, a.FlowID); err != nil {
 			return err
 		}
-		return record(ctx, tx, a.Tenant, a.FlowID, "keel.flow.cancelled", "CancelFlow", activity.Update, activity.Success, keelActor, run.Kind+" "+run.Subject)
+		return record(ctx, tx, a.Tenant, a.FlowID, activity.FlowCancelled, "CancelFlow", activity.Update, activity.Success, keelActor, run.Kind+" "+run.Subject)
 	})
 }
 
-func record(ctx context.Context, tx pgx.Tx, tenant, id, typ, op string, kind activity.Kind, outcome activity.Outcome, by activity.Actor, detail string) error {
+func record(ctx context.Context, tx pgx.Tx, tenant, id string, typ activity.Type, op string, kind activity.Kind, outcome activity.Outcome, by activity.Actor, detail string) error {
 	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/flow", Type: typ, Subject: "flow/" + id,
 		Operation: op, Kind: kind, Actor: by, Resources: []activity.Resource{{Type: "flow", UID: id}}, Outcome: outcome, StatusDetail: detail,
 		Why: activity.Why{Reason: detail}})

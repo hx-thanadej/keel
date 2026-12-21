@@ -63,7 +63,7 @@ func (s *Service) SetClientPayer(ctx context.Context, p auth.Principal, tenantID
 	var out ClientPayer
 	var inserted bool
 	err := s.do(ctx, p, write{action: "cloud_account.update", res: authz.Resource{Type: "cloud_account", ID: accountID, TenantID: tenantID},
-		actType: "keel.cloud_account.client_payer_set", operation: "SetClientPayer", kind: activity.Update, why: why},
+		actType: activity.CloudAccountClientPayerSet, operation: "SetClientPayer", kind: activity.Update, why: why},
 		func(tx pgx.Tx) (string, error) {
 			var provider string
 			var o Ownership
@@ -114,7 +114,7 @@ func (s *Service) RotateClientPayerExternalID(ctx context.Context, p auth.Princi
 	}
 	out := ClientPayer{RoleExternalID: hex.EncodeToString(b[:])}
 	err := s.do(ctx, p, write{action: "cloud_account.rotate_external_id", res: authz.Resource{Type: "cloud_account", ID: accountID, TenantID: tenantID},
-		actType: "keel.cloud_account.client_payer_external_id_rotated", operation: "RotateClientPayerExternalID", kind: activity.Update, why: why},
+		actType: activity.CloudAccountClientPayerExternalIDRotated, operation: "RotateClientPayerExternalID", kind: activity.Update, why: why},
 		func(tx pgx.Tx) (string, error) {
 			var o Ownership
 			if err := tx.QueryRow(ctx, `SELECT a.ownership FROM cloud_accounts a JOIN client_payers p ON p.cloud_account_id = a.id

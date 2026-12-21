@@ -104,9 +104,9 @@ func (r Receiver) Receive(ctx context.Context, delivery, event string, body []by
 		if tag.RowsAffected() == 0 {
 			return ErrReplay
 		}
-		typ, op := "github."+event, event
+		typ, op := activity.GitHubEvent(event, e.Action), event
 		if e.Action != "" {
-			typ, op = typ+"."+e.Action, op+"."+e.Action
+			op += "." + e.Action
 		}
 		subject, resource := "github/"+r.Owner, activity.Resource{Type: "github_owner", UID: r.Owner}
 		if e.Repository != nil {

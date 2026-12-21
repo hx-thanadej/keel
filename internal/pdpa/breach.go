@@ -143,7 +143,7 @@ func (s Service) Declare(ctx context.Context, tenant string, in Declaration, by 
 			tenant, in.Title, in.Description, aware, now, by.UID).Scan(&id); err != nil {
 			return err
 		}
-		if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/pdpa", Type: "keel.pdpa.breach.declared", Subject: "pdpa_breach/" + id,
+		if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/pdpa", Type: activity.PDPABreachDeclared, Subject: "pdpa_breach/" + id,
 			Operation: "DeclareBreach", Kind: activity.Create, Actor: by, Outcome: activity.Success, Time: now,
 			StatusDetail: fmt.Sprintf("%s: aware %s, notify the PDPC by %s", in.Title, aware.Format(time.RFC3339), aware.Add(NotifyWithin).Format(time.RFC3339))}); err != nil {
 			return err
@@ -182,7 +182,7 @@ func advance(ctx context.Context, tx pgx.Tx, tenant string, b Breach, now time.T
 		b.ID, string(b.State), b.AwareAt, b.NotifyBy, now); err != nil {
 		return b, false, err
 	}
-	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/pdpa", Type: "keel.pdpa.breach." + string(b.State), Subject: "pdpa_breach/" + b.ID,
+	_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/pdpa", Type: breachType(b.State), Subject: "pdpa_breach/" + b.ID,
 		Operation: "AdvanceBreachClock", Kind: activity.Update, Actor: keelActor, Outcome: activity.Failure, Time: now,
 		StatusDetail: fmt.Sprintf("%s: PDPC not yet notified, deadline %s", b.Title, b.NotifyBy.Format(time.RFC3339))})
 	return b, true, err
@@ -293,7 +293,7 @@ func (s Service) end(ctx context.Context, tenant, id string, now time.Time, by a
 		if err := resolveBreachFindings(ctx, tx, b.ID, now, detail); err != nil {
 			return err
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/pdpa", Type: "keel.pdpa.breach." + string(b.State), Subject: "pdpa_breach/" + b.ID,
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/pdpa", Type: breachType(b.State), Subject: "pdpa_breach/" + b.ID,
 			Operation: "EndBreachClock", Kind: activity.Update, Actor: by, Outcome: activity.Success, Time: now, StatusDetail: b.Title + ": " + detail})
 		return err
 	})
@@ -301,4 +301,9 @@ func (s Service) end(ctx context.Context, tenant, id string, now time.Time, by a
 		return b, ErrNotFound
 	}
 	return b, err
+}
+
+// breachType is the Activity type of a breach in state s; a state nobody registered gives the zero Type, which Record refuses.
+func breachType(s State) activity.Type {
+	return activity.Lookup("keel.pdpa.breach." + string(s))
 }

@@ -73,7 +73,7 @@ func (s Service) MarkFailed(ctx context.Context, tenant, promotion, reason strin
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/dora", Type: "keel.deployment.failed", Subject: "promotion/" + promotion,
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/dora", Type: activity.DeploymentFailed, Subject: "promotion/" + promotion,
 			Operation: "MarkDeploymentFailed", Kind: activity.Update, Actor: by, Outcome: activity.Failure,
 			Resources: []activity.Resource{{Type: "promotion", UID: promotion}}, StatusDetail: reason, Why: activity.Why{Reason: reason}})
 		return err

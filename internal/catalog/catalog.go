@@ -123,7 +123,7 @@ func ValidID(id string) bool {
 type write struct {
 	action    string
 	res       authz.Resource
-	actType   string // e.g. "keel.project.created"
+	actType   activity.Type // e.g. activity.ProjectCreated
 	operation string
 	kind      activity.Kind
 	why       string
@@ -204,7 +204,7 @@ func (s *Service) recordDenied(ctx context.Context, p auth.Principal, w write, d
 	}
 }
 
-func deniedType(action string) string { return "keel." + action + ".denied" }
+func deniedType(action string) activity.Type { return activity.Denied(action) }
 
 func (s *Service) read(ctx context.Context, p auth.Principal, action string, res authz.Resource, fn func(tx pgx.Tx) error) error {
 	d, err := s.authorize(ctx, p, action, res)

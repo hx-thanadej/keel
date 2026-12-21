@@ -51,7 +51,7 @@ func (s Service) SetMode(ctx context.Context, tenant, env, mode, why string, by 
 		if tag.RowsAffected() == 0 {
 			return pgx.ErrNoRows
 		}
-		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/admission", Type: "keel.admission.mode_changed", Subject: "environment/" + env,
+		_, err = activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/admission", Type: activity.AdmissionModeChanged, Subject: "environment/" + env,
 			Operation: "SetAdmissionMode", Kind: activity.Update, Actor: by, Outcome: activity.Success,
 			Resources: []activity.Resource{{Type: "environment", UID: env}}, StatusDetail: "admission " + mode, Why: activity.Why{Reason: why}})
 		return err
@@ -122,7 +122,7 @@ func (s Service) Reconcile(ctx context.Context) (ReconcileResult, error) {
 				if _, err := tx.Exec(ctx, `UPDATE environments SET admission_hash = $2, admission_pr_url = $3 WHERE id = $1`, t.id, hash, url); err != nil {
 					return err
 				}
-				_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/admission", Type: "keel.admission.proposed", Subject: "environment/" + t.id,
+				_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/admission", Type: activity.AdmissionProposed, Subject: "environment/" + t.id,
 					Operation: "ProposeAdmissionPolicies", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
 					Resources:    []activity.Resource{{Type: "environment", UID: t.id}},
 					StatusDetail: fmt.Sprintf("%s (%s, %s) → %s", Version, t.mode, hash, url), Why: activity.Why{PR: url}})

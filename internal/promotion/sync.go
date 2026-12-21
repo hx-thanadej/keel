@@ -117,7 +117,7 @@ func (s *Service) watchFailures(ctx context.Context, tenant string, res *SyncRes
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
-			return record(ctx, tx, tenant, "keel.deployment.failed", "MarkDeploymentFailed", "promotion/"+d.id, activity.Update, activity.Failure, keelActor,
+			return record(ctx, tx, tenant, activity.DeploymentFailed, "MarkDeploymentFailed", "promotion/"+d.id, activity.Update, activity.Failure, keelActor,
 				"Argo CD reports "+d.app+" Degraded", activity.Resource{Type: "promotion", UID: d.id})
 		}); err != nil {
 			return err
@@ -147,7 +147,7 @@ func (s *Service) advance(ctx context.Context, tenant string, a active, res *Syn
 				if _, err := tx.Exec(ctx, `UPDATE promotions SET state = 'merged', merged_at = $2, updated_at = now() WHERE id = $1`, a.id, at); err != nil {
 					return err
 				}
-				return record(ctx, tx, tenant, "keel.promotion.merged", "MergePromotionPR", "promotion/"+a.id, activity.Update, activity.Success, keelActor, a.prURL, activity.Resource{Type: "promotion", UID: a.id})
+				return record(ctx, tx, tenant, activity.PromotionMerged, "MergePromotionPR", "promotion/"+a.id, activity.Update, activity.Success, keelActor, a.prURL, activity.Resource{Type: "promotion", UID: a.id})
 			}); err != nil {
 				return err
 			}
@@ -157,7 +157,7 @@ func (s *Service) advance(ctx context.Context, tenant string, a active, res *Syn
 				if _, err := tx.Exec(ctx, `UPDATE promotions SET state = 'closed', updated_at = now() WHERE id = $1`, a.id); err != nil {
 					return err
 				}
-				return record(ctx, tx, tenant, "keel.promotion.closed", "ClosePromotionPR", "promotion/"+a.id, activity.Update, activity.Failure, keelActor, "pull request closed without merging", activity.Resource{Type: "promotion", UID: a.id})
+				return record(ctx, tx, tenant, activity.PromotionClosed, "ClosePromotionPR", "promotion/"+a.id, activity.Update, activity.Failure, keelActor, "pull request closed without merging", activity.Resource{Type: "promotion", UID: a.id})
 			})
 		default:
 			return nil
@@ -183,7 +183,7 @@ func (s *Service) advance(ctx context.Context, tenant string, a active, res *Syn
 		// Lead time is measured from the Release (built commit) to running in the Environment (DORA, M6).
 		detail := fmt.Sprintf("%s %s running in %s (Argo CD %s Synced/Healthy); lead time %s, merge→running %s",
 			a.service, a.release, a.envName, app, now.Sub(a.releasedAt).Round(time.Second), now.Sub(*a.mergedAt).Round(time.Second))
-		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/promotion", Type: "keel.deployment.succeeded", Subject: "promotion/" + a.id,
+		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/promotion", Type: activity.DeploymentSucceeded, Subject: "promotion/" + a.id,
 			Operation: "Deploy", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success, StatusDetail: detail,
 			Resources: []activity.Resource{{Type: "promotion", UID: a.id}, {Type: "release", UID: a.release}, {Type: "service", UID: a.serviceID}, {Type: "environment", UID: a.env}},
 			Why:       activity.Why{PR: a.prURL, Reason: "promotion " + a.id}})

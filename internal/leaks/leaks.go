@@ -370,7 +370,7 @@ func (s *Service) report(ctx context.Context, t target, provider, keyID, repo st
 		if !disabled {
 			outcome = activity.Failure
 		}
-		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: t.tenant, Source: "keel/leaked-keys", Type: "keel.leaked_key.handled", Subject: "repository/" + repo,
+		_, err := activity.Record(ctx, tx, activity.Activity{TenantID: t.tenant, Source: "keel/leaked-keys", Type: activity.LeakedKeyHandled, Subject: "repository/" + repo,
 			Operation: "DisableLeakedKey", Kind: activity.Update, Actor: keelActor, Outcome: outcome, StatusDetail: title + ": " + act,
 			Why: activity.Why{Reason: fmt.Sprintf("GitHub secret scanning alert %s#%d", repo, number)}})
 		return err

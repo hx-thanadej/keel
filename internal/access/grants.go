@@ -140,7 +140,7 @@ func (s *Service) RequestGrant(ctx context.Context, tenant, roleID string, hours
 		} else if len(d.Approvals) > 0 {
 			detail += " — needs " + strings.Join(d.Approvals, " + ")
 		}
-		return record(ctx, tx, tenant, "keel.access.grant_requested", "RequestAccessGrant", "access_grant/"+g.ID, activity.Create, outcome, actorOf(p), detail+" ["+d.Policy+"]",
+		return record(ctx, tx, tenant, activity.AccessGrantRequested, "RequestAccessGrant", "access_grant/"+g.ID, activity.Create, outcome, actorOf(p), detail+" ["+d.Policy+"]",
 			activity.Resource{Type: "access_grant", UID: g.ID}, activity.Resource{Type: "access_role", UID: roleID})
 	})
 	if err != nil || g.State != "requested" || len(g.Decision.Approvals) > 0 {
@@ -205,7 +205,7 @@ func (s *Service) Approve(ctx context.Context, tenant, id string, p auth.Princip
 			return err
 		}
 		ready = len(g.Approvals) == len(g.Decision.Approvals)
-		return record(ctx, tx, tenant, "keel.access.grant_approved", "ApproveAccessGrant", "access_grant/"+id, activity.Update, activity.Success, actorOf(p),
+		return record(ctx, tx, tenant, activity.AccessGrantApproved, "ApproveAccessGrant", "access_grant/"+id, activity.Update, activity.Success, actorOf(p),
 			fmt.Sprintf("approved as %s (%d of %d)", as, len(g.Approvals), len(g.Decision.Approvals)), activity.Resource{Type: "access_grant", UID: id})
 	})
 	if err != nil || !ready {
@@ -229,7 +229,7 @@ func (s *Service) Reject(ctx context.Context, tenant, id, why string, p auth.Pri
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, "keel.access.grant_rejected", "RejectAccessGrant", "access_grant/"+id, activity.Update, activity.Success, actorOf(p), why, activity.Resource{Type: "access_grant", UID: id})
+		return record(ctx, tx, tenant, activity.AccessGrantRejected, "RejectAccessGrant", "access_grant/"+id, activity.Update, activity.Success, actorOf(p), why, activity.Resource{Type: "access_grant", UID: id})
 	})
 	return g, err
 }
@@ -255,7 +255,7 @@ func (s *Service) activate(ctx context.Context, tenant, id string) (Grant, error
 			if g, err = scanGrant(tx.QueryRow(ctx, `UPDATE access_grants SET state = 'failed', error = $2 WHERE id = $1 RETURNING `+grantCols, id, assignErr.Error())); err != nil {
 				return err
 			}
-			return record(ctx, tx, tenant, "keel.access.grant_failed", "ActivateAccessGrant", "access_grant/"+id, activity.Update, activity.Failure, keelActor, assignErr.Error(), activity.Resource{Type: "access_grant", UID: id})
+			return record(ctx, tx, tenant, activity.AccessGrantFailed, "ActivateAccessGrant", "access_grant/"+id, activity.Update, activity.Failure, keelActor, assignErr.Error(), activity.Resource{Type: "access_grant", UID: id})
 		}
 		now := s.Now().UTC()
 		exp := now.Add(time.Duration(g.Hours) * time.Hour)
@@ -268,7 +268,7 @@ func (s *Service) activate(ctx context.Context, tenant, id string) (Grant, error
 		if _, err := s.river.InsertTx(ctx, tx, expireArgs{Tenant: tenant, GrantID: id}, &river.InsertOpts{ScheduledAt: exp, MaxAttempts: 25}); err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, "keel.access.grant_active", "ActivateAccessGrant", "access_grant/"+id, activity.Update, activity.Success, keelActor,
+		return record(ctx, tx, tenant, activity.AccessGrantActive, "ActivateAccessGrant", "access_grant/"+id, activity.Update, activity.Success, keelActor,
 			fmt.Sprintf("%s holds %s in %s (%s) until %s", g.Requester, t.role.Template, t.envName, t.account, exp.Format(time.RFC3339)), activity.Resource{Type: "access_grant", UID: id})
 	})
 	if err == nil && errors.Is(assignErr, catalog.ErrClientOwned) {
@@ -357,7 +357,7 @@ func (s *Service) end(ctx context.Context, tenant, id, state, why string, by act
 		if g, err = scanGrant(tx.QueryRow(ctx, `UPDATE access_grants SET state = $2, ended_at = $4, ended_by = $3 WHERE id = $1 AND state = 'active' RETURNING `+grantCols, id, state, by.UID, s.Now().UTC())); err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, "keel.access.grant_"+state, "EndAccessGrant", "access_grant/"+id, activity.Update, activity.Success, by,
+		return record(ctx, tx, tenant, activity.Lookup("keel.access.grant_"+state), "EndAccessGrant", "access_grant/"+id, activity.Update, activity.Success, by,
 			fmt.Sprintf("%s no longer holds %s in %s: %s", g.Requester, t.role.Template, t.envName, why), activity.Resource{Type: "access_grant", UID: id})
 	})
 	return g, err
@@ -387,7 +387,7 @@ func (s *Service) orphan(ctx context.Context, tenant string, t target, g Grant, 
 			tenant, "access_grant_orphaned:"+g.ID, title, detail, t.project, t.role.EnvironmentID, now); err != nil {
 			return err
 		}
-		return record(ctx, tx, tenant, "keel.access.grant_orphaned", "EndAccessGrant", "access_grant/"+g.ID, activity.Update, activity.Failure, by,
+		return record(ctx, tx, tenant, activity.AccessGrantOrphaned, "EndAccessGrant", "access_grant/"+g.ID, activity.Update, activity.Failure, by,
 			fmt.Sprintf("%s may still hold %s in %s (%s): %s; the account became client-owned, so its owner must remove the assignment", g.Requester, t.role.Template, t.envName, t.account, why),
 			activity.Resource{Type: "access_grant", UID: g.ID}, activity.Resource{Type: "cloud_account", UID: t.cloudAccount})
 	})

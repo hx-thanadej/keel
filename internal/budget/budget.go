@@ -157,7 +157,7 @@ func (s Service) Create(ctx context.Context, tenantID string, b Budget, by ...ac
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, tenantID, out.ID, "keel.budget.created", "CreateBudget", activity.Create, by,
+		return record(ctx, tx, tenantID, out.ID, activity.BudgetCreated, "CreateBudget", activity.Create, by,
 			fmt.Sprintf("%s %s for %d", out.Amount, out.Currency, out.Year))
 	})
 	return out, mapErr(err)
@@ -177,7 +177,7 @@ func (s Service) Update(ctx context.Context, tenantID, id string, b Budget, by .
 		if err != nil {
 			return err
 		}
-		return record(ctx, tx, tenantID, id, "keel.budget.updated", "UpdateBudget", activity.Update, by, fmt.Sprintf("amount %s %s", out.Amount, out.Currency))
+		return record(ctx, tx, tenantID, id, activity.BudgetUpdated, "UpdateBudget", activity.Update, by, fmt.Sprintf("amount %s %s", out.Amount, out.Currency))
 	})
 	return out, mapErr(err)
 }
@@ -192,7 +192,7 @@ func (s Service) Archive(ctx context.Context, tenantID, id string, by ...activit
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return record(ctx, tx, tenantID, id, "keel.budget.archived", "ArchiveBudget", activity.Update, by, "")
+		return record(ctx, tx, tenantID, id, activity.BudgetArchived, "ArchiveBudget", activity.Update, by, "")
 	}))
 }
 
@@ -223,7 +223,7 @@ func (s Service) List(ctx context.Context, tenantID, projectID string) ([]Budget
 
 var keelActor = activity.Actor{Type: activity.ActorKeel, UID: "keel:budget"}
 
-func record(ctx context.Context, tx pgx.Tx, tenant, id, typ, op string, kind activity.Kind, by []activity.Actor, detail string) error {
+func record(ctx context.Context, tx pgx.Tx, tenant, id string, typ activity.Type, op string, kind activity.Kind, by []activity.Actor, detail string) error {
 	a := keelActor
 	if len(by) > 0 {
 		a = by[0]
