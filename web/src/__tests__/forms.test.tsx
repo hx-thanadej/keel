@@ -300,7 +300,7 @@ describe('money reads one way', () => {
   })
 
   it('shows savings with grouping and the currency code', async () => {
-    serve({ '/auth/me': operator, ...tenantRoutes, [t('savings')]: { currency: 'THB', open: '9850.00', accepted: '0', applied: '1234567.5', realised: '-250.00', regressions: 0, items: [] } })
+    serve({ '/auth/me': operator, ...tenantRoutes, [t('savings')]: { currency: 'THB', open: '9850.00', accepted: '0', applied: '1234567.5', realised: '-250.00', regressions: 0, unconverted: [], items: [] } })
     window.location.hash = '#/t/tat/savings'
     render(<App />)
     await waitFor(() => expect(screen.getByText('9,850.00 THB')).toBeTruthy())

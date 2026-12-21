@@ -188,9 +188,9 @@ describe('finops screens', () => {
 
   it('savings tab compares recommended with realised and flags regressions, per project', async () => {
     const calls = mockFetch({ ...routes([]), [`/v1/tenants/${tat}/savings`]: (u: URL) => ({ currency: 'THB', open: '9000.00', accepted: '0.00', applied: u.searchParams.get('project') ? '3150.00' : '24666.00',
-      realised: '3150.00', regressions: 1,
-      items: [{ id: 'r1', resource_id: 'ins-big', action: 'resize', project_id: 'p1', recommended: '3150.00', realised: '3150.00', method: 'measured', regression: null, applied_at: '2026-09-15T00:00:00Z' },
-        { id: 'r2', resource_id: 'tke/ns/api/app', action: 'resize_requests', project_id: 'p1', recommended: '21516.00', realised: null, method: null, regression: 'cpu_cores p95 at 98% of request on 2026-09-20', applied_at: '2026-09-10T00:00:00Z' }] }) })
+      realised: '3150.00', regressions: 1, unconverted: [],
+      items: [{ id: 'r1', resource_id: 'ins-big', action: 'resize', project_id: 'p1', recommended: '3150.00', realised: '3150.00', currency: 'THB', converted_from: null, method: 'measured', regression: null, applied_at: '2026-09-15T00:00:00Z' },
+        { id: 'r2', resource_id: 'tke/ns/api/app', action: 'resize_requests', project_id: 'p1', recommended: '21516.00', realised: null, currency: 'THB', converted_from: null, method: null, regression: 'cpu_cores p95 at 98% of request on 2026-09-20', applied_at: '2026-09-10T00:00:00Z' }] }) })
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Savings' }))
     expect(await screen.findByText('24,666.00 THB')).toBeTruthy()

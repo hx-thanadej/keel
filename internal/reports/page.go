@@ -48,8 +48,9 @@ th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #eef0f4}td.n,th.n{
 <div class="tiles"><div class="tile">Realised / month<b>{{.Savings.Realised}} {{.Savings.Currency}}</b></div>
 <div class="tile">Applied / month<b>{{.Savings.Applied}} {{.Savings.Currency}}</b></div>
 <div class="tile">Regressions<b>{{.Savings.Regressions}}</b></div></div>
+{{if .Savings.Unconverted}}<p class="note">Advice in {{range $i, $c := .Savings.Unconverted}}{{if $i}}, {{end}}{{$c}}{{end}} has no exchange rate yet and is not in the totals.</p>{{end}}
 {{if .Savings.Top}}<table><tr><th>Resource</th><th>Action</th><th class="n">Realised / month</th><th>Applied</th></tr>
-{{range .Savings.Top}}<tr><td>{{.ResourceID}}</td><td>{{.Action}}</td><td class="n">{{.Realised}}</td><td>{{.AppliedAt.Format "2006-01-02"}}</td></tr>{{end}}</table>{{end}}
+{{range .Savings.Top}}<tr><td>{{.ResourceID}}</td><td>{{.Action}}</td><td class="n">{{.Realised}} {{.Currency}}</td><td>{{.AppliedAt.Format "2006-01-02"}}</td></tr>{{end}}</table>{{end}}
 
 <h2>Delivery (DORA, production)</h2>
 <div class="tiles"><div class="tile">Deployments<b>{{.DORA.Deployments}}</b></div>
