@@ -426,10 +426,26 @@ func (s *Service) CreateCloudAccount(ctx context.Context, p auth.Principal, tena
 	if environmentID != nil && !ValidID(*environmentID) {
 		return CloudAccount{}, invalid("environment_id must be a uuid")
 	}
+	// (provider, external_id) is unique across all Tenants, so whoever
+	// registers an account first holds it (#261). A Tenant's own
+	// administrator holds platform_admin in that Tenant, which is not the
+	// authority to say Keel runs an account: only the home operators do.
+	if o == OwnershipPlatform && !p.Home {
+		return CloudAccount{}, fmt.Errorf("%w: only the home organisation registers accounts that Keel runs", ErrForbidden)
+	}
 	var a CloudAccount
 	err := s.do(ctx, p, write{action: "cloud_account.create", res: authz.Resource{Type: "cloud_account", TenantID: tenantID},
 		actType: "keel.cloud_account.created", operation: "CreateCloudAccount", kind: activity.Create, why: why},
 		func(tx pgx.Tx) (string, error) {
+			if !p.Home {
+				var keelRuns bool
+				if err := tx.QueryRow(ctx, `SELECT is_keel_organisation_account($1, $2)`, provider, externalID).Scan(&keelRuns); err != nil {
+					return "", err
+				}
+				if keelRuns {
+					return "", fmt.Errorf("%w: this account is in Keel's own organisation and cannot be registered as a client's", ErrForbidden)
+				}
+			}
 			err := tx.QueryRow(ctx, `INSERT INTO cloud_accounts (tenant_id, environment_id, provider, external_id, name, ownership, read_only_role) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+accountCols,
 				tenantID, environmentID, provider, externalID, name, o, role).Scan(&a.ID, &a.TenantID, &a.EnvironmentID, &a.Provider, &a.ExternalID, &a.Name, &a.Ownership, &a.ReadOnlyRole, &a.ArchivedAt)
 			return a.ID, err
