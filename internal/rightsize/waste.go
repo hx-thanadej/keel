@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -41,6 +42,8 @@ type WasteEngine struct {
 	Now            func() time.Time
 	GraceDays      int
 	CleanupEnabled bool
+	// ListPrice is an instance's pay-as-you-go price a month, in listCurrency, for one the bill does not name.
+	ListPrice func(ctx context.Context, account, instance string) (float64, error)
 }
 
 // WasteResult counts a run.
@@ -133,6 +136,15 @@ func (e WasteEngine) tenant(ctx context.Context, tenant string, res *WasteResult
 			Current: map[string]any{"state": it.Kind}, Recommended: map[string]any{"action": wasteActions[it.Kind]}, Evidence: detail,
 			MonthlySavings: savings, Currency: currency, SavingsBasis: "effective", Confidence: 0.9,
 			Risk: map[string]any{"reversible": it.ResourceType == "disk", "data_loss": it.ResourceType == "disk"}, ObservedAt: at}
+		if v, ok := new(big.Rat).SetString(savings); ok && v.Sign() == 0 && it.Kind == "idle_vm" && e.ListPrice != nil && a.external != "" {
+			price, err := e.ListPrice(ctx, a.external, it.ResourceID)
+			if err != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("list price of %s: %v", it.ResourceID, err))
+			} else if price > 0 {
+				r.MonthlySavings, r.Currency, r.SavingsBasis = strconv.FormatFloat(price, 'f', 2, 64), listCurrency, "list"
+				detail["method"] = "detected by Keel; savings = the server's pay-as-you-go list price, as the bill does not name it: discounts are not counted"
+			}
+		}
 		_, changed, err := e.Service.Upsert(ctx, tenant, r)
 		if changed {
 			res.Raised++
@@ -175,11 +187,11 @@ func (e WasteEngine) tenant(ctx context.Context, tenant string, res *WasteResult
 
 	// Idle VMs: p95 CPU below 2% on every one of the last 14+ days.
 	var idle []struct {
-		id           string
+		id, account  string
 		env, project *string
 	}
 	err = e.Service.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT resource_id, max(environment_id::text), max(project_id::text) FROM utilisation_daily
+		rows, err := tx.Query(ctx, `SELECT resource_id, max(environment_id::text), max(project_id::text), coalesce(max(labels->>'account'), '') FROM utilisation_daily
 			WHERE provider = 'tencent' AND resource_type = 'vm' AND metric = 'cpu_pct' AND day >= $1 AND day < $2
 			GROUP BY resource_id HAVING count(*) >= $3 AND max(p95) < $4`, at.AddDate(0, 0, -minHistory-7), at, minHistory, idleCPUPct)
 		if err != nil {
@@ -187,10 +199,10 @@ func (e WasteEngine) tenant(ctx context.Context, tenant string, res *WasteResult
 		}
 		for rows.Next() {
 			var x struct {
-				id           string
+				id, account  string
 				env, project *string
 			}
-			if err := rows.Scan(&x.id, &x.env, &x.project); err != nil {
+			if err := rows.Scan(&x.id, &x.env, &x.project, &x.account); err != nil {
 				rows.Close()
 				return err
 			}
@@ -208,6 +220,9 @@ func (e WasteEngine) tenant(ctx context.Context, tenant string, res *WasteResult
 			if ac.env != nil && x.env != nil && *ac.env == *x.env {
 				a.external = ac.external
 			}
+		}
+		if x.account != "" {
+			a.external = x.account // measured there; an environment may hold several accounts
 		}
 		if err := raise(a, WasteItem{ResourceID: x.id, ResourceType: "vm", Kind: "idle_vm", Detail: map[string]any{"cpu_p95_below_pct": idleCPUPct, "days": minHistory}}); err != nil {
 			return err

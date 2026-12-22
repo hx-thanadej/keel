@@ -187,7 +187,7 @@ func rightsizeAll(ctx context.Context, st *store.Store, prs *apply.Applier, wast
 	}
 	grace, _ := strconv.Atoi(envOr("KEEL_WASTE_GRACE_DAYS", "7"))
 	waste := rightsize.WasteEngine{Service: rightsize.Service{Store: st}, GraceDays: max(grace, 1), CleanupEnabled: wasteCleanup,
-		Scanner: tencentWasteScanner(st, base, role, region, "")}
+		Scanner: tencentWasteScanner(st, base, role, region, ""), ListPrice: tencentListPrice(st, base, tencent.Catalog{API: catAPI}, role, region, "")}
 	if res, err := waste.Run(ctx); err != nil {
 		slog.Error("waste scan failed", "err", err)
 	} else {
@@ -230,6 +230,37 @@ func tencentInstances(st *store.Store, base common.Provider, role, region, stsEn
 			return nil, err
 		}
 		return tencent.Inventory{API: api}.List(ctx)
+	}
+}
+
+// tencentListPrice is what an instance costs a month at list price, read from its account. The catalogue is fetched
+// once per scan.
+func tencentListPrice(st *store.Store, base common.Provider, catalog rightsize.Catalog, role, region, stsEndpoint string) func(context.Context, string, string) (float64, error) {
+	var prices map[string]float64
+	return func(ctx context.Context, account, instance string) (float64, error) {
+		creds, err := keelRole(st, base, account, role, region, stsEndpoint)
+		if err != nil {
+			return 0, err
+		}
+		api, err := tencent.NewCVM(region, creds, "")
+		if err != nil {
+			return 0, err
+		}
+		types, err := tencent.Inventory{API: api}.InstanceTypes(ctx, region, []string{instance})
+		if err != nil {
+			return 0, err
+		}
+		if prices == nil {
+			all, err := catalog.Types(ctx, region)
+			if err != nil {
+				return 0, err
+			}
+			prices = map[string]float64{}
+			for _, t := range all {
+				prices[t.Name] = t.HourlyPrice
+			}
+		}
+		return prices[types[instance]] * 730, nil
 	}
 }
 

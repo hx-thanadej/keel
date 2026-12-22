@@ -193,3 +193,27 @@ func TestCleanupStopsWhenAccountTurnsClientOwnedMidLoop(t *testing.T) {
 		t.Fatalf("refusals %d, want 1", refusals)
 	}
 }
+
+// An idle server the bill does not name is still worth something: its list price, from the account it was measured in.
+func TestIdleVMTheBillDoesNotNameIsPricedAtListPrice(t *testing.T) {
+	w, devEnv := wasteWorld(t)
+	var sums []utilisation.Summary
+	for i := 1; i <= 15; i++ {
+		sums = append(sums, utilisation.Summary{Provider: "tencent", ResourceID: "ins-unbilled", ResourceType: "vm", Metric: "cpu_pct", Day: asOf.AddDate(0, 0, -i), P95: 0.8, Max: 1.5, Samples: 1440, Account: "other-uin"})
+	}
+	must(t, (utilisation.Store{Store: w.s}).Save(context.Background(), w.tat, &w.project, &devEnv, sums))
+	e := wasteEngine(w, nil, asOf, false)
+	e.ListPrice = func(_ context.Context, account, instance string) (float64, error) {
+		if account != "other-uin" || instance != "ins-unbilled" {
+			t.Errorf("priced %s in %s", instance, account)
+		}
+		return 36.5, nil
+	}
+	_, err := e.Run(context.Background())
+	must(t, err)
+	recs, err := e.Service.List(context.Background(), w.tat, rightsize.Filter{State: "open"})
+	must(t, err)
+	if len(recs) != 1 || recs[0].MonthlySavings != "36.50" || recs[0].Currency != "USD" || recs[0].SavingsBasis != "list" || recs[0].AccountID != "other-uin" {
+		t.Fatalf("recs %+v", recs)
+	}
+}

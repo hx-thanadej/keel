@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
-import { api, finops, type Project, type Savings } from '../../lib/api'
+import { api, finops, type Project, type Recommendation, type Savings } from '../../lib/api'
 import { date, list, money } from '../../lib/fmt'
+
+const actions: Record<string, string> = { resize: 'Resize', change_family: 'Resize', resize_requests: 'Right-size', stop: 'Stop idle server', delete: 'Delete unused', schedule: 'Stop out of hours', schedule_offhours: 'Stop out of hours' }
+
+/** What acting on the advice would save, never showing an unpriced one as zero. */
+function saving(r: Recommendation) {
+  if (!Number(r.monthly_savings ?? 0)) return 'Saving not known'
+  return `Save about ${money(r.monthly_savings ?? '0', r.currency ?? '')} a month${r.savings_basis === 'list' ? ' at list price' : ''}`
+}
 
 /** Savings recommended → accepted → applied → realised, for the Tenant or one Project (#75). */
 export function SavingsView({ tenantId }: { tenantId: string }) {
@@ -8,6 +16,18 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
   const [project, setProject] = useState('')
   const [data, setData] = useState<Savings | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [advice, setAdvice] = useState<Recommendation[]>([])
+
+  useEffect(() => {
+    let stale = false
+    finops
+      .recommendations(tenantId)
+      .then((all) => !stale && setAdvice(all.filter((r) => r.state === 'open' || r.state === 'accepted')))
+      .catch(() => !stale && setAdvice([]))
+    return () => {
+      stale = true
+    }
+  }, [tenantId])
 
   useEffect(() => {
     api
@@ -30,6 +50,7 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
   if (error) return <p className="notice error" role="alert">{error}</p>
   if (!data) return <p className="muted" role="status">Loading savings…</p>
   const c = data.currency
+  const shown = advice.filter((r) => !project || r.project_id === project)
   return (
     <section>
       <div className="toolbar">
@@ -76,6 +97,22 @@ export function SavingsView({ tenantId }: { tenantId: string }) {
           </div>
         </div>
       </div>
+      <h2>Waiting for a decision</h2>
+      {shown.length === 0 && <p className="muted">No advice waiting. Sizing advice needs 14 days of usage, and 32 for production.</p>}
+      {shown.map((r) => (
+        <article key={r.id} className="card finding">
+          <strong>
+            {actions[r.action] ?? 'Improve'} {r.resource_id}
+          </strong>
+          <span className="meta">
+            {saving(r)} · account {r.account_id}
+            {typeof r.current?.instance_type === 'string' && typeof r.recommended?.instance_type === 'string' && ` · ${r.current.instance_type} → ${r.recommended.instance_type}`}
+            {r.state === 'accepted' && ' · accepted, awaiting change'}
+          </span>
+        </article>
+      ))}
+      {shown.length > 0 && <p className="muted">Accept or dismiss each one in Findings.</p>}
+      <h2>Applied</h2>
       {data.items.length === 0 && <p className="muted">Nothing applied yet.</p>}
       {data.items.map((i) => (
         <article key={i.id} className="card finding">

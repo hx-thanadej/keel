@@ -404,7 +404,9 @@ func actionVerb(a string) string {
 		return "Schedule off-hours stop for"
 	case "delete":
 		return "Delete"
-	case "stop", "schedule_offhours":
+	case "stop":
+		return "Stop idle"
+	case "schedule_offhours":
 		return "Schedule off-hours for"
 	}
 	return "Optimise"
