@@ -190,7 +190,11 @@ KEEL_TENCENT_BILL_CURRENCY=USD
 - The API filters by product but not by using account, so a month is a call for the account totals, one for the
   products and one per product. The lines must add up to each account's total, or the month fails and the earlier
   load stays: never a partial month.
-- Each run pulls the previous and the current month, as the `api` source does. Older months are not backfilled.
+- Each run pulls the previous and the current month, as the `api` source does. To load older months, set
+  `KEEL_TENCENT_BILL_MONTHS` (1 to 24, the current month included); it works for the `api` source too. A month
+  that loaded as final is not pulled again.
+- A day is Tencent's UTC+8 calendar day, stored under that date, so months match the console's.
+- The Costs page filters by using account and ranks accounts, like the console's Cost Explorer.
 - The first real load matches Tencent's own totals: check the payer total on the Cost Explorer page against the load.
 
 #### Currency

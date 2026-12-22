@@ -23,6 +23,7 @@
 //	                    credentials are keyless: aws web identity or instance role; tencent STS
 //	KEEL_TENCENT_BILL_SOURCE   cos (default: FOCUS files in a COS bucket) | api (pull DescribeBillDetail; needs only KEEL_TENCENT_PAYER_UIN) |
 //	                           cost-explorer (the Cost Explorer view, for an account whose bill a distributor holds; needs KEEL_TENCENT_BILL_CURRENCY)
+//	KEEL_TENCENT_BILL_MONTHS   api, cost-explorer: months to keep current, 1 to 24 (default 2: this month and last)
 //	KEEL_TENCENT_BILL_BUCKET   cos: COS bucket where the payer's Bill Storage delivers FOCUS bills
 //	KEEL_TENCENT_BILL_PREFIX   cos: object prefix of the FOCUS bill files
 //	KEEL_TENCENT_PAYER_UIN     payer account id (FOCUS BillingAccountId)
@@ -1282,6 +1283,17 @@ func tencentBillRun(st *store.Store, base common.Provider, endpoint string) (fun
 	default:
 		return nil, fmt.Errorf("KEEL_TENCENT_BILL_SOURCE must be cos, api or cost-explorer, not %q", source)
 	}
+	months := 0
+	if v := os.Getenv("KEEL_TENCENT_BILL_MONTHS"); v != "" {
+		if source == "cos" {
+			return nil, errors.New("KEEL_TENCENT_BILL_MONTHS applies only to KEEL_TENCENT_BILL_SOURCE=api or cost-explorer; FOCUS files bring their own months")
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 24 {
+			return nil, fmt.Errorf("KEEL_TENCENT_BILL_MONTHS must be a number from 1 to 24, not %q", v)
+		}
+		months = n
+	}
 	creds, err := billCredentials(st, base, payer, os.Getenv("KEEL_TENCENT_BILL_ROLE"), region, endpoint)
 	if err != nil {
 		return nil, err
@@ -1298,7 +1310,7 @@ func tencentBillRun(st *store.Store, base common.Provider, endpoint string) (fun
 		if source == "cost-explorer" {
 			reconcile = nil
 		}
-		bp := &cost.BillPull{Ingester: in, Provider: "tencent", BillingAccountID: payer, Invoices: reconcile, Details: details}
+		bp := &cost.BillPull{Ingester: in, Provider: "tencent", BillingAccountID: payer, Invoices: reconcile, Details: details, Months: months}
 		return func(ctx context.Context) ([]cost.SyncedLoad, error) {
 			rep, err := bp.Run(ctx)
 			slog.Info("tencent bill pull", "loads", len(rep.Loads), "unchanged", rep.Unchanged, "empty", rep.Empty, "blocked", rep.Blocked)

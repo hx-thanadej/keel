@@ -211,7 +211,8 @@ export type BudgetStatus = {
   missing_fx: boolean
   series: { start: string; budget: string; actual: string }[] | null
 }
-export type BreakdownRow = { key: string; service: string; billed: string; effective: string; currency: string }
+/** `name` is set when ranking by account: the Cloud Account's name, absent when it is not registered. */
+export type BreakdownRow = { key: string; service: string; billed: string; effective: string; currency: string; name?: string }
 export type DailyCost = {
   day: string
   project_slug: string | null
@@ -297,14 +298,15 @@ export const finops = {
     send<Budget>(`/v1/tenants/${t}/budgets`, 'POST', b),
   status: (t: string, b: string, period: Period, date: string) =>
     request<BudgetStatus>(`/v1/tenants/${t}/budgets/${b}/status?period=${period}&date=${date}`),
-  breakdown: (t: string, q: { from: string; to: string; by: 'service' | 'resource'; project?: string; environment?: string }) => {
-    const p = new URLSearchParams({ from: q.from, to: q.to, by: q.by, limit: '10' })
+  breakdown: (t: string, q: { from: string; to: string; by: 'service' | 'resource' | 'account'; project?: string; environment?: string; account?: string; limit?: number }) => {
+    const p = new URLSearchParams({ from: q.from, to: q.to, by: q.by, limit: String(q.limit ?? 10) })
+    if (q.account) p.set('account', q.account)
     if (q.project) p.set('project', q.project)
     if (q.environment) p.set('environment', q.environment)
     return list<BreakdownRow>(`/v1/tenants/${t}/costs/breakdown?${p}`)
   },
-  daily: (t: string, from: string, to: string) => list<DailyCost>(`/v1/tenants/${t}/costs/daily?from=${from}&to=${to}`),
-  dailyCsvUrl: (t: string, from: string, to: string) => `/v1/tenants/${t}/costs/daily?from=${from}&to=${to}&format=csv`,
+  daily: (t: string, from: string, to: string, account?: string) => list<DailyCost>(`/v1/tenants/${t}/costs/daily?from=${from}&to=${to}${account ? `&account=${encodeURIComponent(account)}` : ''}`),
+  dailyCsvUrl: (t: string, from: string, to: string, account?: string) => `/v1/tenants/${t}/costs/daily?from=${from}&to=${to}${account ? `&account=${encodeURIComponent(account)}` : ''}&format=csv`,
   findings: (t: string, q: FindingQuery = {}) => request<FindingPage>(`/v1/tenants/${t}/findings${queryString({ ...q, overdue: q.overdue ? 'true' : undefined })}`),
   finding: (t: string, id: string) => request<Finding>(`/v1/tenants/${t}/findings/${id}`),
   resolve: (t: string, id: string, resolution: string) => send<Finding>(`/v1/tenants/${t}/findings/${id}/resolve`, 'POST', { resolution }),

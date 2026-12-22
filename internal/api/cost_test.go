@@ -91,6 +91,36 @@ func TestCostUploadAndQuery(t *testing.T) {
 	if len(rows) != 3 || rows[0]["key"] != "TencentDB for MySQL" || rows[0]["effective"] != "30.00" || rows[1]["key"] != "Cloud Virtual Machine" {
 		t.Errorf("breakdown %v", rows)
 	}
+	// By using account, as Tencent's Cost Explorer shows it, and each view narrowed to one account (#29).
+	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/breakdown?from=2026-09-01&to=2026-10-01&by=account", nil)
+	mustStatus(t, st, 200, body)
+	accounts := map[string]string{}
+	for _, r := range items(t, body) {
+		accounts[r["key"].(string)] = r["name"].(string)
+	}
+	if len(accounts) != 2 || accounts["200048351622"] != "tat-crm-prod" || accounts["200046202634"] != "tat-crm-dev" {
+		t.Errorf("by account %v", items(t, body))
+	}
+	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/daily?from=2026-09-01&to=2026-10-01&account=200046202634", nil)
+	mustStatus(t, st, 200, body)
+	for _, r := range items(t, body) {
+		if r["environment_name"] != "dev" {
+			t.Errorf("account filter let through %v", r)
+		}
+	}
+	if len(items(t, body)) == 0 {
+		t.Error("account filter returned nothing")
+	}
+	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/breakdown?from=2026-09-01&to=2026-10-01&by=service&account=200046202634", nil)
+	mustStatus(t, st, 200, body)
+	if got := items(t, body); len(got) == 0 || len(got) >= 3 {
+		t.Errorf("services of the dev account only: %v", got)
+	}
+	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/daily?from=2026-09-01&to=2026-10-01&account=999", nil)
+	mustStatus(t, st, 200, body)
+	if len(items(t, body)) != 0 {
+		t.Errorf("an unknown account: %v", items(t, body))
+	}
 	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/breakdown?by=region", nil)
 	mustStatus(t, st, 400, body)
 	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/breakdown?from=2026-09-01&to=2026-10-01&by=resource&limit=1", nil)

@@ -39,8 +39,9 @@ func TestCostExplorerRowsBecomeOneLinePerDayProductAndAccount(t *testing.T) {
 	if cvm.BilledCost != "13.75095936" || cvm.BillingCurrency != "USD" || cvm.ChargeCategory != "Usage" || cvm.ListCost != "" {
 		t.Fatalf("cvm line %+v", cvm)
 	}
-	// A day is a UTC+8 day: it starts at midnight in Beijing.
-	if cvm.ChargePeriodStart.UTC().Format(time.RFC3339) != "2026-09-01T16:00:00Z" || cvm.ChargePeriodEnd.Sub(cvm.ChargePeriodStart) != 24*time.Hour {
+	// The day is Tencent's calendar day and stays that date: Keel groups by UTC day and month, so a Beijing
+	// midnight (16:00 the day before in UTC) would move the first of each month into the month before.
+	if cvm.ChargePeriodStart.Format(time.RFC3339) != "2026-09-02T00:00:00Z" || cvm.ChargePeriodEnd.Sub(cvm.ChargePeriodStart) != 24*time.Hour {
 		t.Fatalf("charge period %v to %v", cvm.ChargePeriodStart, cvm.ChargePeriodEnd)
 	}
 	if !cvm.BillingPeriodStart.Equal(sept) || !cvm.BillingPeriodEnd.Equal(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)) {
@@ -49,7 +50,7 @@ func TestCostExplorerRowsBecomeOneLinePerDayProductAndAccount(t *testing.T) {
 	if cvm.Vendor["x_Source"] != "cost_explorer" || cvm.Vendor["x_ProductCode"] != "p_cvm" {
 		t.Fatalf("vendor %v", cvm.Vendor)
 	}
-	if len(got.Assumptions) == 0 || !strings.Contains(strings.Join(got.Assumptions, " "), "UTC+8") {
+	if len(got.Assumptions) == 0 || !strings.Contains(strings.Join(got.Assumptions, " "), "UTC+8 calendar day") {
 		t.Fatalf("assumptions %v", got.Assumptions)
 	}
 }
@@ -78,5 +79,15 @@ func TestCostExplorerWithNothingIsAnEmptyMonth(t *testing.T) {
 	got, err := cost.TencentCostExplorerLines("2", sept, nil, "USD")
 	if err != nil || len(got.Lines) != 0 {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestCostExplorerFirstOfTheMonthStaysInItsMonth(t *testing.T) {
+	got, err := cost.TencentCostExplorerLines("2", sept, []cost.CostExplorerRow{{Owner: "1", Product: "p", Code: "c", Day: "2026-09-01", Cost: "1"}}, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := got.Lines[0]; l.ChargePeriodStart.UTC().Before(sept) {
+		t.Fatalf("1 September is stored at %v, before September", l.ChargePeriodStart.UTC())
 	}
 }
