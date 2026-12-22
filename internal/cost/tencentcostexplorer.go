@@ -14,7 +14,7 @@ type CostExplorerRow struct {
 	Owner   string // the using account's UIN
 	Product string // the product's name, e.g. "Cloud Virtual Machine(CVM)"
 	Code    string // the product's code, e.g. "p_cvm"
-	Day     string // YYYY-MM-DD, UTC+8
+	Day     string // YYYY-MM-DD, Tencent's UTC+8 calendar day
 	Cost    string // discounted cost, a decimal in the payer's currency
 }
 
@@ -27,7 +27,7 @@ type CostExplorerRow struct {
 //	BillingAccountID    the account Keel files the bill under (KEEL_TENCENT_PAYER_UIN)
 //	SubAccountId        the using account (OwnerUin)
 //	BillingPeriodStart  the month pulled
-//	ChargePeriodStart   the day, UTC+8
+//	ChargePeriodStart   the day's date at 00:00 UTC: Keel groups by UTC day and month, and the view is daily
 //	ServiceName         the product name, without a trailing "(CVM)"
 //	BilledCost          the discounted cost (FeeType totalCost)
 //	BillingCurrency     explicitCurrency
@@ -50,7 +50,7 @@ func TencentCostExplorerLines(billingAccount string, month time.Time, rows []Cos
 		if cost, _ := new(big.Rat).SetString(r.Cost); cost.Sign() == 0 {
 			continue
 		}
-		day, err := time.ParseInLocation("2006-01-02", r.Day, beijing)
+		day, err := time.Parse(time.DateOnly, r.Day)
 		if err != nil {
 			return BillMonth{}, fmt.Errorf("cost explorer %s %s: day %q: %w", r.Owner, r.Code, r.Day, err)
 		}
@@ -73,7 +73,7 @@ func TencentCostExplorerLines(billingAccount string, month time.Time, rows []Cos
 	return BillMonth{Lines: out, Assumptions: []string{
 		"Cost Explorer (DescribeCustomerOwnCostExplorerSummary), discounted cost (totalCost), by day, product and using account",
 		"currency " + string(currency) + " from KEEL_TENCENT_BILL_CURRENCY",
-		"days read as UTC+8",
+		"each day is Tencent's UTC+8 calendar day, stored under that date",
 		"no resource, region or discount detail: the view has none",
 	}}, nil
 }

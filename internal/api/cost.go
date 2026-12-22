@@ -70,7 +70,7 @@ func mountCost(mux Mux, a auth.Authenticator, d CostDeps) {
 		if err != nil {
 			return err
 		}
-		f := cost.DailyFilter{From: from, To: to, ProjectID: r.URL.Query().Get("project"), EnvironmentID: r.URL.Query().Get("environment")}
+		f := cost.DailyFilter{From: from, To: to, ProjectID: r.URL.Query().Get("project"), EnvironmentID: r.URL.Query().Get("environment"), Account: r.URL.Query().Get("account")}
 		for _, id := range []string{f.ProjectID, f.EnvironmentID} {
 			if id != "" && !catalog.ValidID(id) {
 				return errors.Join(catalog.ErrInvalid, errors.New("project and environment must be uuids"))
@@ -100,10 +100,10 @@ func mountCost(mux Mux, a auth.Authenticator, d CostDeps) {
 		if by == "" {
 			by = "service"
 		}
-		if by != "service" && by != "resource" {
-			return errors.Join(catalog.ErrInvalid, errors.New("by is service or resource"))
+		if by != "service" && by != "resource" && by != "account" {
+			return errors.Join(catalog.ErrInvalid, errors.New("by is service, resource or account"))
 		}
-		f := cost.DailyFilter{From: from, To: to, ProjectID: q.Get("project"), EnvironmentID: q.Get("environment")}
+		f := cost.DailyFilter{From: from, To: to, ProjectID: q.Get("project"), EnvironmentID: q.Get("environment"), Account: q.Get("account")}
 		for _, id := range []string{f.ProjectID, f.EnvironmentID} {
 			if id != "" && !catalog.ValidID(id) {
 				return errors.Join(catalog.ErrInvalid, errors.New("project and environment must be uuids"))

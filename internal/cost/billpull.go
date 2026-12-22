@@ -30,8 +30,9 @@ type BillMonth struct {
 }
 
 // BillPull keeps a payer's loads current from a billing API instead of bill
-// files (#252). Each run pulls the current and the previous month, unless
-// that month already has a final load. A pull whose lines match the current
+// files (#252). Each run pulls the last Months months, the current one
+// included (2 when zero: current and previous), unless a month already has a
+// final load, so older months are pulled once. A pull whose lines match the current
 // load, and whose finality has not changed, makes no load. Loads, finality,
 // reconciliation and bill_sync_blocked Findings behave as in BillSync.
 type BillPull struct {
@@ -40,6 +41,7 @@ type BillPull struct {
 	Provider         string
 	BillingAccountID string
 	Invoices         InvoiceSource // optional
+	Months           int           // how many months to keep, newest included; 0 means 2
 	Now              func() time.Time
 }
 
@@ -77,7 +79,12 @@ func (b *BillPull) run(ctx context.Context, home string, now func() time.Time, r
 	local := now().In(beijing)
 	current := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, time.UTC)
 	var failed []error
-	for _, p := range []time.Time{current.AddDate(0, -1, 0), current} {
+	months := b.Months
+	if months <= 0 {
+		months = 2
+	}
+	for i := months - 1; i >= 0; i-- {
+		p := current.AddDate(0, -i, 0)
 		month := p.Format("2006-01")
 		var source string
 		var loaded, wasFinal bool

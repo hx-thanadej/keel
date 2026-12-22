@@ -26,13 +26,15 @@ func TestTencentBillSourceIsValidated(t *testing.T) {
 		{"cost-explorer needs the payer", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "cost-explorer", "KEEL_TENCENT_BILL_CURRENCY": "USD"}, "KEEL_TENCENT_PAYER_UIN is required"},
 		{"cost-explorer needs the currency", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "cost-explorer", "KEEL_TENCENT_PAYER_UIN": "200045645249"}, "KEEL_TENCENT_BILL_CURRENCY is required"},
 		{"cost-explorer refuses a bucket", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "cost-explorer", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_CURRENCY": "USD", "KEEL_TENCENT_BILL_BUCKET": "b"}, "applies only to KEEL_TENCENT_BILL_SOURCE=cos; unset it with source cost-explorer"},
+		{"months must be a number in range", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "api", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_MONTHS": "25"}, "KEEL_TENCENT_BILL_MONTHS must be"},
+		{"cos refuses months", map[string]string{"KEEL_TENCENT_BILL_BUCKET": "b", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_MONTHS": "3"}, "KEEL_TENCENT_BILL_MONTHS applies only"},
 		{"cos needs the payer", map[string]string{"KEEL_TENCENT_BILL_BUCKET": "b"}, "KEEL_TENCENT_PAYER_UIN is required"},
 		{"api refuses a non-ISO currency", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "api", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_CURRENCY": "元"}, "KEEL_TENCENT_BILL_CURRENCY"},
 		{"api refuses an unsupported currency", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "api", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_CURRENCY": "JPY"}, "KEEL_TENCENT_BILL_CURRENCY"},
 		{"cos refuses a currency", map[string]string{"KEEL_TENCENT_BILL_BUCKET": "b", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_CURRENCY": "USD"}, "KEEL_TENCENT_BILL_CURRENCY applies only"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			for _, k := range []string{"KEEL_TENCENT_BILL_SOURCE", "KEEL_TENCENT_PAYER_UIN", "KEEL_TENCENT_BILL_BUCKET", "KEEL_TENCENT_BILL_PREFIX", "KEEL_TENCENT_BILL_MODE", "KEEL_TENCENT_BILL_ROLE", "KEEL_TENCENT_BILL_CURRENCY"} {
+			for _, k := range []string{"KEEL_TENCENT_BILL_SOURCE", "KEEL_TENCENT_PAYER_UIN", "KEEL_TENCENT_BILL_BUCKET", "KEEL_TENCENT_BILL_PREFIX", "KEEL_TENCENT_BILL_MODE", "KEEL_TENCENT_BILL_ROLE", "KEEL_TENCENT_BILL_CURRENCY", "KEEL_TENCENT_BILL_MONTHS"} {
 				t.Setenv(k, c.env[k])
 			}
 			run, err := tencentBillRun(nil, staticCreds{id: "base-id"}, "http://127.0.0.1:1")
@@ -141,15 +143,19 @@ func TestTencentBillSourceCostExplorerPullsTheBill(t *testing.T) {
 	for _, k := range []string{"KEEL_TENCENT_BILL_BUCKET", "KEEL_TENCENT_BILL_PREFIX", "KEEL_TENCENT_BILL_MODE", "KEEL_TENCENT_BILL_ROLE"} {
 		t.Setenv(k, "")
 	}
+	t.Setenv("KEEL_TENCENT_BILL_MONTHS", "4")
 	run, err := tencentBillRun(st, staticCreds{id: "base-id"}, srv.URL)
 	if err != nil || run == nil {
 		t.Fatalf("run %v err %v", run != nil, err)
 	}
 	loads, err := run(ctx)
-	if err != nil || len(loads) != 2 {
-		t.Fatalf("loads %+v err %v, want the previous and current month", loads, err)
+	if err != nil || len(loads) != 4 {
+		t.Fatalf("loads %+v err %v, want the four months asked for", loads, err)
 	}
-	for _, l := range loads {
+	for i, l := range loads {
+		if i > 0 && !l.Period.After(loads[i-1].Period) {
+			t.Errorf("months out of order: %v after %v", l.Period, loads[i-1].Period)
+		}
 		if l.Lines != 1 || l.Unallocated != 1 || l.Reconcile != "pending" {
 			t.Errorf("load %+v, want one line, unallocated (the account is not registered), and nothing to reconcile with", l)
 		}

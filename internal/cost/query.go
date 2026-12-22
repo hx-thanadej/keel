@@ -21,6 +21,7 @@ type DailyFilter struct {
 	From, To      time.Time // [From, To)
 	ProjectID     string
 	EnvironmentID string
+	Account       string // the using account's id at the provider (FOCUS SubAccountId); empty for all
 }
 
 // DailyRow is spend for one day, Project and Environment.
@@ -50,8 +51,9 @@ func (q Queries) Daily(ctx context.Context, tenantID string, f DailyFilter) ([]D
 			LEFT JOIN environments e ON e.id = f.environment_id
 			WHERE f.current AND f.charge_period_start >= $1 AND f.charge_period_start < $2
 			  AND ($3 = '' OR f.project_id::text = $3) AND ($4 = '' OR f.environment_id::text = $4)
+			  AND ($5 = '' OR f.sub_account_id = $5)
 			GROUP BY 1, 2, 3, 4, 5, 6, 7
-			ORDER BY 1, 3 NULLS LAST, 5`, f.From, f.To, f.ProjectID, f.EnvironmentID)
+			ORDER BY 1, 3 NULLS LAST, 5`, f.From, f.To, f.ProjectID, f.EnvironmentID, f.Account)
 		if err != nil {
 			return err
 		}
@@ -143,14 +145,21 @@ type BreakdownRow struct {
 	Billed    string `json:"billed"`
 	Effective string `json:"effective"`
 	Currency  string `json:"currency"`
+	Name      string `json:"name,omitempty"` // by="account": the Cloud Account's name, empty when it is not registered
 }
 
-// Breakdown ranks services (by="service") or resources (by="resource") by
+// Breakdown ranks services (by="service"), resources (by="resource") or using accounts (by="account", where key
+// is the account's id at the provider) by
 // effective spend in [from, to), converted to the Tenant's currency.
 func (q Queries) Breakdown(ctx context.Context, tenantID string, f DailyFilter, by string, limit int) ([]BreakdownRow, error) {
-	key := "service_name"
-	if by == "resource" {
+	// An account's rows span every service, so only the name is read for them, outside the grouping.
+	key, service, name := "service_name", "svc", "''"
+	switch by {
+	case "resource":
 		key = "coalesce(nullif(resource_id, ''), '(no resource id)')"
+	case "account":
+		key, service = "sub_account_id", "''"
+		name = "coalesce((SELECT max(a.name) FROM cloud_accounts a WHERE a.external_id = k), '')"
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -159,26 +168,27 @@ func (q Queries) Breakdown(ctx context.Context, tenantID string, f DailyFilter, 
 	err := q.Store.InTenant(ctx, tenantID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			WITH t AS (SELECT currency FROM tenants WHERE id = current_tenant_id())
-			SELECT k, svc,
+			SELECT k, `+service+`,
 			       to_char(sum(fx_convert(billed, cur, (SELECT currency FROM t), d)), 'FM999999999990.00'),
 			       to_char(sum(fx_convert(effective, cur, (SELECT currency FROM t), d)), 'FM999999999990.00'),
-			       (SELECT currency FROM t)
+			       (SELECT currency FROM t), `+name+`
 			FROM (SELECT `+key+` AS k, max(service_name) AS svc, billing_currency AS cur, (charge_period_start AT TIME ZONE 'UTC')::date AS d,
 			             sum(billed_cost) AS billed, sum(coalesce(effective_cost, billed_cost)) AS effective
 			      FROM cost_facts
 			      WHERE current AND charge_period_start >= $1 AND charge_period_start < $2
 			        AND ($3 = '' OR project_id::text = $3) AND ($4 = '' OR environment_id::text = $4)
+			        AND ($6 = '' OR sub_account_id = $6)
 			      GROUP BY 1, 3, 4) x
 			GROUP BY 1, 2
 			ORDER BY sum(fx_convert(effective, cur, (SELECT currency FROM t), d)) DESC NULLS LAST
-			LIMIT $5`, f.From, f.To, f.ProjectID, f.EnvironmentID, limit)
+			LIMIT $5`, f.From, f.To, f.ProjectID, f.EnvironmentID, limit, f.Account)
 		if err != nil {
 			return err
 		}
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (BreakdownRow, error) {
 			var b BreakdownRow
 			var billed, eff *string
-			err := r.Scan(&b.Key, &b.Service, &billed, &eff, &b.Currency)
+			err := r.Scan(&b.Key, &b.Service, &billed, &eff, &b.Currency, &b.Name)
 			if billed != nil {
 				b.Billed = *billed
 			}
