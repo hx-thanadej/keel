@@ -5,6 +5,7 @@ package findings
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -44,20 +45,13 @@ func (s SLA) Run(ctx context.Context) (Result, error) {
 	if err := s.Store.AppPool().QueryRow(ctx, `SELECT home_tenant_id()::text`).Scan(&home); err != nil {
 		return res, err
 	}
-	rows, err := s.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
 	type count struct {
 		slug string
 		n    int
 	}
 	unowned := map[string]count{}
-	for _, tenant := range tenants {
+	// A Tenant that failed is left out of unowned, so its finding stays as it was.
+	failed := s.Store.EachTenant(ctx, func(tenant string) error {
 		err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			// Findings from before SLAs existed: touching severity fires the trigger that dates them.
 			tag, err := tx.Exec(ctx, `UPDATE findings SET severity = severity WHERE status = 'open' AND due_at IS NULL`)
@@ -102,14 +96,15 @@ func (s SLA) Run(ctx context.Context) (Result, error) {
 			return nil
 		})
 		if err != nil {
-			return res, fmt.Errorf("tenant %s: %w", tenant, err)
+			return err
 		}
-	}
+		return nil
+	})
 	if home == nil {
-		return res, nil
+		return res, failed
 	}
 	// Unowned Findings are the platform team's to route.
-	return res, s.Store.InTenant(ctx, *home, func(tx pgx.Tx) error {
+	return res, errors.Join(failed, s.Store.InTenant(ctx, *home, func(tx pgx.Tx) error {
 		for tenant, c := range unowned {
 			fp := "unowned_findings:" + tenant
 			if c.n == 0 {
@@ -127,5 +122,5 @@ func (s SLA) Run(ctx context.Context) (Result, error) {
 			}
 		}
 		return nil
-	})
+	}))
 }

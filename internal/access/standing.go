@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -49,15 +50,7 @@ type prodAccount struct{ external, env, project string }
 // Run checks every production account of every Tenant.
 func (s Standing) Run(ctx context.Context) (StandingResult, error) {
 	var res StandingResult
-	rows, err := s.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, tenant := range tenants {
+	err := s.Store.EachTenant(ctx, func(tenant string) error {
 		var accounts []prodAccount
 		active := map[string]bool{} // role configuration|principal of active grants
 		keel := map[string]bool{}   // Keel's role configurations
@@ -98,7 +91,7 @@ func (s Standing) Run(ctx context.Context) (StandingResult, error) {
 			}
 			return err
 		}); err != nil {
-			return res, err
+			return err
 		}
 		externals := make([]string, len(accounts))
 		for i, a := range accounts {
@@ -106,62 +99,69 @@ func (s Standing) Run(ctx context.Context) (StandingResult, error) {
 		}
 		clients, err := catalog.ClientOwned(ctx, s.Store, "tencent", externals)
 		if err != nil {
-			return res, err
+			return err
 		}
+		var errs []error
 		for _, a := range accounts {
-			res.Accounts++
-			var found []standingItem
-			if s.Directory != nil {
-				uin, err := strconv.ParseInt(a.external, 10, 64)
-				if err != nil {
-					continue
-				}
-				as, err := s.Directory.Assignments(ctx, uin)
-				if err != nil {
-					return res, fmt.Errorf("assignments %s: %w", a.external, err)
-				}
-				for _, as := range as {
-					if active[as.RoleConfiguration+"|"+as.PrincipalID] {
-						res.Excused++
-						continue
+			if err := func() error {
+				res.Accounts++
+				var found []standingItem
+				if s.Directory != nil {
+					uin, err := strconv.ParseInt(a.external, 10, 64)
+					if err != nil {
+						return nil
 					}
-					what := "Identity Center assignment " + as.RoleName + " to " + strings.ToLower(as.PrincipalType) + " " + orDefault(as.PrincipalName, as.PrincipalID)
-					if !keel[as.RoleConfiguration] {
-						what += " (a role configuration Keel did not create)"
+					as, err := s.Directory.Assignments(ctx, uin)
+					if err != nil {
+						return fmt.Errorf("assignments %s: %w", a.external, err)
 					}
-					found = append(found, standingItem{key: "cic:" + as.RoleConfiguration + ":" + as.PrincipalID, what: what})
-				}
-			}
-			if s.Users != nil && !clients[a.external] { // users are listed through Keel's own role, never in a client's organisation
-				u, err := s.Users(a.external)
-				if err != nil {
-					return res, err
-				}
-				names, err := u.Users(ctx)
-				if err != nil {
-					return res, fmt.Errorf("users %s: %w", a.external, err)
-				}
-				excused := map[string]bool{}
-				if s.BreakGlass != nil {
-					if excused, err = s.BreakGlass(ctx, tenant, a.external); err != nil {
-						return res, err
+					for _, as := range as {
+						if active[as.RoleConfiguration+"|"+as.PrincipalID] {
+							res.Excused++
+							continue
+						}
+						what := "Identity Center assignment " + as.RoleName + " to " + strings.ToLower(as.PrincipalType) + " " + orDefault(as.PrincipalName, as.PrincipalID)
+						if !keel[as.RoleConfiguration] {
+							what += " (a role configuration Keel did not create)"
+						}
+						found = append(found, standingItem{key: "cic:" + as.RoleConfiguration + ":" + as.PrincipalID, what: what})
 					}
 				}
-				for _, n := range names {
-					if excused[n] {
-						res.Excused++
-						continue
+				if s.Users != nil && !clients[a.external] { // users are listed through Keel's own role, never in a client's organisation
+					u, err := s.Users(a.external)
+					if err != nil {
+						return err
 					}
-					found = append(found, standingItem{key: "cam:" + n, what: "CAM user " + n + " (standing credentials)"})
+					names, err := u.Users(ctx)
+					if err != nil {
+						return fmt.Errorf("users %s: %w", a.external, err)
+					}
+					excused := map[string]bool{}
+					if s.BreakGlass != nil {
+						if excused, err = s.BreakGlass(ctx, tenant, a.external); err != nil {
+							return err
+						}
+					}
+					for _, n := range names {
+						if excused[n] {
+							res.Excused++
+							continue
+						}
+						found = append(found, standingItem{key: "cam:" + n, what: "CAM user " + n + " (standing credentials)"})
+					}
 				}
-			}
-			res.Standing += len(found)
-			if err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error { return standingFindings(ctx, tx, tenant, a, found, s.now()) }); err != nil {
-				return res, err
+				res.Standing += len(found)
+				if err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error { return standingFindings(ctx, tx, tenant, a, found, s.now()) }); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("account %s: %w", a.external, err))
 			}
 		}
-	}
-	return res, nil
+		return errors.Join(errs...)
+	})
+	return res, err
 }
 
 type standingItem struct{ key, what string }

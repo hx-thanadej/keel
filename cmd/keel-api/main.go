@@ -1766,8 +1766,7 @@ func evaluate(ctx context.Context, ev budget.Evaluator) {
 	}
 	alerts, err := ev.EvaluateAll(ctx)
 	if err != nil {
-		slog.Error("budget evaluation failed", "err", err)
-		return
+		slog.Error("budget evaluation failed", "err", err) // the Tenants that did not fail still alerted, below
 	}
 	for _, a := range alerts {
 		slog.Warn("budget threshold crossed", "tenant", a.TenantID, "budget", a.Name, "basis", a.Basis, "pct", a.Pct, "value", a.Value, "currency", a.Currency)

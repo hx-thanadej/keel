@@ -76,23 +76,15 @@ func (e VMEngine) Run(ctx context.Context) (VMResult, error) {
 	if err != nil {
 		return res, fmt.Errorf("instance catalogue: %w", err)
 	}
-	rows, err := e.Service.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, t := range tenants {
+	err = e.Service.Store.EachTenant(ctx, func(t string) error {
 		recs, err := e.recommend(ctx, t, types, &res)
 		if err != nil {
-			return res, fmt.Errorf("tenant %s: %w", t, err)
+			return err
 		}
 		for _, r := range recs {
 			_, changed, err := e.Service.Upsert(ctx, t, r)
 			if err != nil {
-				return res, fmt.Errorf("tenant %s: %w", t, err)
+				return err
 			}
 			if changed {
 				res.Raised++
@@ -100,8 +92,9 @@ func (e VMEngine) Run(ctx context.Context) (VMResult, error) {
 				res.Kept++
 			}
 		}
-	}
-	return res, nil
+		return nil
+	})
+	return res, err
 }
 
 // Recommend evaluates one Tenant's instances and returns its

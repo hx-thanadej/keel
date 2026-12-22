@@ -138,15 +138,7 @@ type identified struct{ id, external, env string }
 // JWKS, trust against the Catalog's repositories. Failures become Findings.
 func (m Manager) Sync(ctx context.Context) (SyncResult, error) {
 	var res SyncResult
-	rows, err := m.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, tenant := range tenants {
+	err := m.Store.EachTenant(ctx, func(tenant string) error {
 		var accounts []identified
 		if err := m.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT id::text, external_id, environment_id::text FROM cloud_accounts
@@ -161,26 +153,33 @@ func (m Manager) Sync(ctx context.Context) (SyncResult, error) {
 			})
 			return err
 		}); err != nil {
-			return res, err
+			return err
 		}
+		var errs []error
 		for _, a := range accounts {
-			ch, _, err := m.ensure(ctx, tenant, a.id, a.env, a.external)
-			if errors.Is(err, catalog.ErrClientOwned) {
-				continue
-			}
-			res.Accounts++
-			if ch != (Change{}) {
-				res.Changed++
-			}
-			if err != nil {
-				res.Failed++
-			}
-			if ferr := m.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error { return finding(ctx, tx, tenant, a, err, m.now()) }); ferr != nil {
-				return res, ferr
+			if err := func() error {
+				ch, _, err := m.ensure(ctx, tenant, a.id, a.env, a.external)
+				if errors.Is(err, catalog.ErrClientOwned) {
+					return nil
+				}
+				res.Accounts++
+				if ch != (Change{}) {
+					res.Changed++
+				}
+				if err != nil {
+					res.Failed++
+				}
+				if ferr := m.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error { return finding(ctx, tx, tenant, a, err, m.now()) }); ferr != nil {
+					return ferr
+				}
+				return nil
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("account %s: %w", a.external, err))
 			}
 		}
-	}
-	return res, nil
+		return errors.Join(errs...)
+	})
+	return res, err
 }
 
 // finding raises (or resolves) the account's CI identity Finding at the given time.

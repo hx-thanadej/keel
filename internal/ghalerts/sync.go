@@ -83,15 +83,7 @@ type svcRow struct {
 // Advanced Security does not stop the rest.
 func (s Syncer) Run(ctx context.Context) (Result, error) {
 	var res Result
-	rows, err := s.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, tenant := range tenants {
+	err := s.Store.EachTenant(ctx, func(tenant string) error {
 		var svcs []svcRow
 		if err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT id::text, slug, project_id::text, team_id::text, repository, repository_id, code_scanning_source FROM services
@@ -106,22 +98,29 @@ func (s Syncer) Run(ctx context.Context) (Result, error) {
 			})
 			return err
 		}); err != nil {
-			return res, err
+			return err
 		}
+		var errs []error
 		for _, v := range svcs {
-			repo, ok := normaliseRepo(v.repo)
-			if !ok {
-				continue // not a GitHub repository
+			if err := func() error {
+				repo, ok := normaliseRepo(v.repo)
+				if !ok {
+					return nil // not a GitHub repository
+				}
+				st, err := s.syncService(ctx, tenant, v, repo, &res)
+				if err != nil {
+					return fmt.Errorf("sync %s: %w", v.slug, err)
+				}
+				res.Services++
+				res.Statuses = append(res.Statuses, st)
+				return nil
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("service %s: %w", v.slug, err))
 			}
-			st, err := s.syncService(ctx, tenant, v, repo, &res)
-			if err != nil {
-				return res, fmt.Errorf("sync %s: %w", v.slug, err)
-			}
-			res.Services++
-			res.Statuses = append(res.Statuses, st)
 		}
-	}
-	return res, nil
+		return errors.Join(errs...)
+	})
+	return res, err
 }
 
 // normaliseRepo turns "owner/name", "github.com/owner/name" or a GitHub URL

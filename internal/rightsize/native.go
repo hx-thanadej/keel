@@ -52,22 +52,15 @@ func (s Service) ImportListing(ctx context.Context, source string, list func(con
 	if err != nil {
 		return res, err
 	}
-	rows, err := s.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, t := range tenants {
+	err = s.Store.EachTenant(ctx, func(t string) error {
 		n, err := s.withdraw(ctx, t, source, keelOrigin, recs)
 		res.Withdrawn += n
 		if err != nil {
-			return res, err
+			return err
 		}
-	}
-	return res, nil
+		return nil
+	})
+	return res, err
 }
 
 // WithdrawForClient withdraws, in tenant, the open advice of source read

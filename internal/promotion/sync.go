@@ -3,6 +3,7 @@ package promotion
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -36,15 +37,7 @@ type active struct {
 // until it runs the release's digests.
 func (s *Service) Sync(ctx context.Context) (SyncResult, error) {
 	var res SyncResult
-	rows, err := s.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, tenant := range tenants {
+	err := s.Store.EachTenant(ctx, func(tenant string) error {
 		var list []active
 		if err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT pr.id::text, pr.state, coalesce(pr.pr_url, ''), r.id::text, e.id::text, e.name, s.slug, s.id::text, p.slug, pr.requested_at, pr.merged_at, r.created_at, r.images
@@ -63,18 +56,25 @@ func (s *Service) Sync(ctx context.Context) (SyncResult, error) {
 			})
 			return err
 		}); err != nil {
-			return res, err
+			return err
 		}
+		var errs []error
 		for _, a := range list {
-			if err := s.advance(ctx, tenant, a, &res); err != nil {
-				return res, fmt.Errorf("promotion %s: %w", a.id, err)
+			if err := func() error {
+				if err := s.advance(ctx, tenant, a, &res); err != nil {
+					return fmt.Errorf("promotion %s: %w", a.id, err)
+				}
+				return nil
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("promotion %s: %w", a.id, err))
 			}
 		}
 		if err := s.watchFailures(ctx, tenant, &res); err != nil {
-			return res, err
+			errs = append(errs, err)
 		}
-	}
-	return res, nil
+		return errors.Join(errs...)
+	})
+	return res, err
 }
 
 // watchFailures marks recent deployments failed when Argo CD reports their

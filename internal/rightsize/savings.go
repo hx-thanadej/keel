@@ -2,7 +2,6 @@ package rightsize
 
 import (
 	"context"
-	"fmt"
 	"math/big"
 	"time"
 
@@ -49,24 +48,17 @@ func (t Tracker) Run(ctx context.Context) (TrackResult, error) {
 	if t.Now != nil {
 		now = t.Now
 	}
-	rows, err := t.Service.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
 	today := now().UTC().Truncate(24 * time.Hour)
-	for _, tenant := range tenants {
+	err := t.Service.Store.EachTenant(ctx, func(tenant string) error {
 		err := t.Service.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			return t.tenant(ctx, tx, tenant, today, &res)
 		})
 		if err != nil {
-			return res, fmt.Errorf("tenant %s: %w", tenant, err)
+			return err
 		}
-	}
-	return res, nil
+		return nil
+	})
+	return res, err
 }
 
 func (t Tracker) tenant(ctx context.Context, tx pgx.Tx, tenant string, today time.Time, res *TrackResult) error {

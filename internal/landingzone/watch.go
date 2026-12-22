@@ -79,15 +79,7 @@ type baselined struct {
 // Run checks every Tenant.
 func (w Watcher) Run(ctx context.Context) (WatchResult, error) {
 	var res WatchResult
-	rows, err := w.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, tenant := range tenants {
+	err := w.Store.EachTenant(ctx, func(tenant string) error {
 		var accounts []baselined
 		err := w.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT a.id::text, a.external_id, a.baseline_version, a.environment_id::text, e.project_id::text
@@ -104,35 +96,42 @@ func (w Watcher) Run(ctx context.Context) (WatchResult, error) {
 			return err
 		})
 		if err != nil {
-			return res, err
+			return err
 		}
+		var errs []error
 		for _, a := range accounts {
-			res.Accounts++
-			drift, err := Check(ctx, w.Org, w.Baseline, a.external)
-			if err != nil {
-				return res, fmt.Errorf("check %s: %w", a.external, err)
-			}
-			if a.version != w.Baseline.Version {
-				drift = append(drift, Drift{Policy: "*", Problem: "outdated:" + a.version})
-			}
-			if len(drift) > 0 {
-				res.Drifted++
-			}
-			remediated, err := w.remediate(ctx, tenant, a, drift)
-			if err != nil {
-				return res, err
-			}
-			if remediated {
-				res.Remediated++
-			}
-			if err := w.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
-				return w.record(ctx, tx, tenant, a, drift, remediated)
-			}); err != nil {
-				return res, err
+			if err := func() error {
+				res.Accounts++
+				drift, err := Check(ctx, w.Org, w.Baseline, a.external)
+				if err != nil {
+					return fmt.Errorf("check %s: %w", a.external, err)
+				}
+				if a.version != w.Baseline.Version {
+					drift = append(drift, Drift{Policy: "*", Problem: "outdated:" + a.version})
+				}
+				if len(drift) > 0 {
+					res.Drifted++
+				}
+				remediated, err := w.remediate(ctx, tenant, a, drift)
+				if err != nil {
+					return err
+				}
+				if remediated {
+					res.Remediated++
+				}
+				if err := w.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
+					return w.record(ctx, tx, tenant, a, drift, remediated)
+				}); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("account %s: %w", a.external, err))
 			}
 		}
-	}
-	return res, nil
+		return errors.Join(errs...)
+	})
+	return res, err
 }
 
 // remediate re-applies the baseline to a drifted account unless remediation

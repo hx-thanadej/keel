@@ -89,19 +89,16 @@ func retentionType(m Mode) activity.Type {
 
 // RunRetention applies the schedule to every Tenant, one Activity per Tenant.
 func (s Service) RunRetention(ctx context.Context) ([]RetentionRun, error) {
-	list, err := tenants(ctx, s.Store)
-	if err != nil {
-		return nil, err
-	}
 	var out []RetentionRun
-	for _, tenant := range list {
+	err := s.Store.EachTenant(ctx, func(tenant string) error {
 		r, err := s.Retain(ctx, tenant)
 		if err != nil {
-			return out, fmt.Errorf("tenant %s: %w", tenant, err)
+			return err
 		}
 		out = append(out, r)
-	}
-	return out, nil
+		return nil
+	})
+	return out, err
 }
 
 // Retain applies the schedule to one Tenant. Deletion is off unless a

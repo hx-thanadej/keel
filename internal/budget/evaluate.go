@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -44,36 +45,35 @@ func (e Evaluator) EvaluateAll(ctx context.Context) ([]Alert, error) {
 		now = e.Now
 	}
 	asOf := now().UTC()
-	rows, err := e.Service.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return nil, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, err
-	}
 	var out []Alert
-	for _, t := range tenants {
+	err := e.Service.Store.EachTenant(ctx, func(t string) error {
 		budgets, err := e.Service.List(ctx, t, "")
 		if err != nil {
-			return out, err
+			return err
 		}
+		var errs []error
 		for _, b := range budgets {
-			if b.Year != asOf.Year() {
-				continue
+			if err := func() error {
+				if b.Year != asOf.Year() {
+					return nil
+				}
+				st, err := e.Service.Status(ctx, t, b.ID, Month, asOf)
+				if err != nil {
+					return err
+				}
+				alerts, err := e.raise(ctx, b, st)
+				if err != nil {
+					return err
+				}
+				out = append(out, alerts...)
+				return nil
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("budget %s: %w", b.ID, err))
 			}
-			st, err := e.Service.Status(ctx, t, b.ID, Month, asOf)
-			if err != nil {
-				return out, err
-			}
-			alerts, err := e.raise(ctx, b, st)
-			if err != nil {
-				return out, err
-			}
-			out = append(out, alerts...)
 		}
-	}
-	return out, nil
+		return errors.Join(errs...)
+	})
+	return out, err
 }
 
 func (e Evaluator) raise(ctx context.Context, b Budget, st Status) ([]Alert, error) {

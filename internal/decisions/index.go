@@ -2,6 +2,7 @@ package decisions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -39,15 +40,7 @@ var keelActor = activity.Actor{Type: activity.ActorKeel, UID: "keel:decisions"}
 // Run indexes every Service with a GitHub repository.
 func (ix Indexer) Run(ctx context.Context) (Result, error) {
 	var res Result
-	rows, err := ix.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, tenant := range tenants {
+	err := ix.Store.EachTenant(ctx, func(tenant string) error {
 		type svc struct{ id, repo string }
 		var list []svc
 		if err := ix.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
@@ -63,66 +56,73 @@ func (ix Indexer) Run(ctx context.Context) (Result, error) {
 			})
 			return err
 		}); err != nil {
-			return res, err
+			return err
 		}
+		var errs []error
 		for _, sv := range list {
-			res.Services++
-			paths, err := ix.Source.List(ctx, sv.repo, Dir)
-			if err != nil {
-				return res, fmt.Errorf("%s: %w", sv.repo, err)
-			}
-			var recs []Record
-			for _, p := range paths {
-				if !strings.HasSuffix(p, ".md") || strings.HasSuffix(strings.ToLower(p), "readme.md") || strings.Contains(p, "template") {
-					continue
-				}
-				raw, err := ix.Source.Read(ctx, sv.repo, p)
+			if err := func() error {
+				res.Services++
+				paths, err := ix.Source.List(ctx, sv.repo, Dir)
 				if err != nil {
-					return res, fmt.Errorf("%s/%s: %w", sv.repo, p, err)
+					return fmt.Errorf("%s: %w", sv.repo, err)
 				}
-				recs = append(recs, Parse(p, raw))
-			}
-			res.Records += len(recs)
-			if err := ix.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
-				for _, r := range recs {
-					url := "https://github.com/" + sv.repo + "/blob/HEAD/" + r.Path
-					var prev *string
-					err := tx.QueryRow(ctx, `SELECT status FROM decision_records WHERE service_id = $1 AND path = $2`, sv.id, r.Path).Scan(&prev)
-					if err != nil && err != pgx.ErrNoRows {
-						return err
-					}
-					if _, err := tx.Exec(ctx, `INSERT INTO decision_records (tenant_id, service_id, path, number, title, status, decided_on, superseded_by, url)
-						VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-						ON CONFLICT (service_id, path) DO UPDATE SET number = excluded.number, title = excluded.title, status = excluded.status,
-						    decided_on = excluded.decided_on, superseded_by = excluded.superseded_by, url = excluded.url, indexed_at = now()`,
-						tenant, sv.id, r.Path, r.Number, r.Title, r.Status, r.Date, r.SupersededBy, url); err != nil {
-						return err
-					}
-					var typ activity.Type
-					var detail string
-					switch {
-					case prev == nil:
-						typ, detail = activity.DecisionRecorded, fmt.Sprintf("%s (%s)", r.Title, r.Status)
-					case *prev != r.Status:
-						typ, detail = activity.DecisionStatusChanged, fmt.Sprintf("%s: %s → %s", r.Title, *prev, r.Status)
-					}
-					if typ.IsZero() {
+				var recs []Record
+				for _, p := range paths {
+					if !strings.HasSuffix(p, ".md") || strings.HasSuffix(strings.ToLower(p), "readme.md") || strings.Contains(p, "template") {
 						continue
 					}
-					res.Changed++
-					if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/decisions", Type: typ, Subject: "service/" + sv.id,
-						Operation: "IndexDecision", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
-						Resources: []activity.Resource{{Type: "service", UID: sv.id}}, StatusDetail: detail, Why: activity.Why{PR: url}}); err != nil {
-						return err
+					raw, err := ix.Source.Read(ctx, sv.repo, p)
+					if err != nil {
+						return fmt.Errorf("%s/%s: %w", sv.repo, p, err)
 					}
+					recs = append(recs, Parse(p, raw))
+				}
+				res.Records += len(recs)
+				if err := ix.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
+					for _, r := range recs {
+						url := "https://github.com/" + sv.repo + "/blob/HEAD/" + r.Path
+						var prev *string
+						err := tx.QueryRow(ctx, `SELECT status FROM decision_records WHERE service_id = $1 AND path = $2`, sv.id, r.Path).Scan(&prev)
+						if err != nil && err != pgx.ErrNoRows {
+							return err
+						}
+						if _, err := tx.Exec(ctx, `INSERT INTO decision_records (tenant_id, service_id, path, number, title, status, decided_on, superseded_by, url)
+							VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+							ON CONFLICT (service_id, path) DO UPDATE SET number = excluded.number, title = excluded.title, status = excluded.status,
+							    decided_on = excluded.decided_on, superseded_by = excluded.superseded_by, url = excluded.url, indexed_at = now()`,
+							tenant, sv.id, r.Path, r.Number, r.Title, r.Status, r.Date, r.SupersededBy, url); err != nil {
+							return err
+						}
+						var typ activity.Type
+						var detail string
+						switch {
+						case prev == nil:
+							typ, detail = activity.DecisionRecorded, fmt.Sprintf("%s (%s)", r.Title, r.Status)
+						case *prev != r.Status:
+							typ, detail = activity.DecisionStatusChanged, fmt.Sprintf("%s: %s → %s", r.Title, *prev, r.Status)
+						}
+						if typ.IsZero() {
+							continue
+						}
+						res.Changed++
+						if _, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/decisions", Type: typ, Subject: "service/" + sv.id,
+							Operation: "IndexDecision", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
+							Resources: []activity.Resource{{Type: "service", UID: sv.id}}, StatusDetail: detail, Why: activity.Why{PR: url}}); err != nil {
+							return err
+						}
+					}
+					return nil
+				}); err != nil {
+					return err
 				}
 				return nil
-			}); err != nil {
-				return res, err
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("service %s: %w", sv.id, err))
 			}
 		}
-	}
-	return res, nil
+		return errors.Join(errs...)
+	})
+	return res, err
 }
 
 // Entry is one indexed record.

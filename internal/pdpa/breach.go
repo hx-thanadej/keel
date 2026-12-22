@@ -197,12 +197,8 @@ func resolveBreachFindings(ctx context.Context, tx pgx.Tx, id string, now time.T
 // RunClock advances every open breach in every Tenant and returns how many
 // moved.
 func (s Service) RunClock(ctx context.Context) (int, error) {
-	list, err := tenants(ctx, s.Store)
-	if err != nil {
-		return 0, err
-	}
 	now, moved := s.now(), 0
-	for _, tenant := range list {
+	err := s.Store.EachTenant(ctx, func(tenant string) error {
 		err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			open, err := breaches(ctx, tx, `state IN ('declared', 'warning', 'deadline') FOR UPDATE`)
 			if err != nil {
@@ -220,10 +216,11 @@ func (s Service) RunClock(ctx context.Context) (int, error) {
 			return nil
 		})
 		if err != nil {
-			return moved, fmt.Errorf("tenant %s: %w", tenant, err)
+			return err
 		}
-	}
-	return moved, nil
+		return nil
+	})
+	return moved, err
 }
 
 // Notification records that the PDPC was notified.

@@ -78,15 +78,7 @@ type account struct{ id, external, env, envID, project string }
 // running workload; the owner fixes it or Keel's role requests replace it).
 func (m Manager) Check(ctx context.Context) (CheckResult, error) {
 	var res CheckResult
-	rows, err := m.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, tenant := range tenants {
+	err := m.Store.EachTenant(ctx, func(tenant string) error {
 		var accounts []account
 		if err := m.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT a.id::text, a.external_id, e.name, e.id::text, e.project_id::text FROM cloud_accounts a JOIN environments e ON e.id = a.environment_id
@@ -101,34 +93,41 @@ func (m Manager) Check(ctx context.Context) (CheckResult, error) {
 			})
 			return err
 		}); err != nil {
-			return res, err
+			return err
 		}
+		var errs []error
 		for _, a := range accounts {
-			// Apply ensures the boundary policy even when it stamps nothing,
-			// and boundaries in a client organisation stay with the client.
-			err := catalog.RequirePlatformOwned(ctx, m.Store, tenant, a.id, "CheckBoundary", keelActor)
-			if errors.Is(err, catalog.ErrClientOwned) {
-				continue
-			}
-			if err != nil {
-				return res, err
-			}
-			res.Accounts++
-			iam, err := m.IAM(a.external)
-			if err != nil {
-				return res, err
-			}
-			out, err := Apply(ctx, iam, isProd(a.env), false)
-			if err != nil {
-				return res, fmt.Errorf("%s: %w", a.external, err)
-			}
-			res.Missing += len(out.Missing)
-			if err := m.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error { return findings(ctx, tx, tenant, a, out.Missing, m.now()) }); err != nil {
-				return res, err
+			if err := func() error {
+				// Apply ensures the boundary policy even when it stamps nothing,
+				// and boundaries in a client organisation stay with the client.
+				err := catalog.RequirePlatformOwned(ctx, m.Store, tenant, a.id, "CheckBoundary", keelActor)
+				if errors.Is(err, catalog.ErrClientOwned) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				res.Accounts++
+				iam, err := m.IAM(a.external)
+				if err != nil {
+					return err
+				}
+				out, err := Apply(ctx, iam, isProd(a.env), false)
+				if err != nil {
+					return fmt.Errorf("%s: %w", a.external, err)
+				}
+				res.Missing += len(out.Missing)
+				if err := m.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error { return findings(ctx, tx, tenant, a, out.Missing, m.now()) }); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("account %s: %w", a.external, err))
 			}
 		}
-	}
-	return res, nil
+		return errors.Join(errs...)
+	})
+	return res, err
 }
 
 // findings raises a Finding per role missing the boundary and resolves the

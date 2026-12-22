@@ -308,17 +308,9 @@ func (r Reconciler) record(ctx context.Context, rep Report) error {
 		byTenant[t] = append(byTenant[t], it)
 	}
 	// Tenants that may hold Findings from earlier runs.
-	rows, err := r.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return err
-	}
-	all, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
 	prefix := "github:" + rep.Owner + ":"
 	now := r.now()
-	for _, tenant := range all {
+	err = r.Store.EachTenant(ctx, func(tenant string) error {
 		items := byTenant[tenant]
 		err := r.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			open := map[string]bool{}
@@ -374,8 +366,9 @@ func (r Reconciler) record(ctx context.Context, rep Report) error {
 		if err != nil {
 			return err
 		}
-	}
-	return nil
+		return nil
+	})
+	return err
 }
 
 func orDefault(s, d string) string {
