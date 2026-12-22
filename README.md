@@ -49,6 +49,20 @@ What works today:
 - **Portal:** Budgets, Costs (CSV export), Findings, Savings, Delivery,
   Security, Access, Insights, Projects, Activity.
 
+## Layout
+
+Go follows the [module layout guide](https://go.dev/doc/modules/layout): the server command in `cmd/keel-api`, everything it is made of in `internal/`, one package per area.
+
+The portal (`web/src`) follows [bulletproof-react](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md):
+
+| Folder | Holds |
+|---|---|
+| `app/` | the shell, sign-in and navigation that put the features together |
+| `features/<area>/` | one screen and what only it uses |
+| `components/`, `hooks/`, `lib/` | what two or more features share |
+
+A feature imports only itself and the shared folders; `pnpm run lint` enforces it.
+
 ## Develop
 
 Requires Go ≥ 1.26 (auto-downloaded via `GOTOOLCHAIN`), Node 22, pnpm 10, Docker.

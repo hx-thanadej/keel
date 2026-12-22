@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import axe from 'axe-core'
-import App from '../App'
+import App from '../app/App'
 import { domProblems, headingOrderViolations, home } from './support'
 import { connection, operator, tenantApi } from './fixtures'
 

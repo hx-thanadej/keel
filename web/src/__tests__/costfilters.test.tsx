@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { CostsView } from '../CostsView'
-import { apiRange, previousRange, rangeFor } from '../costRange'
+import { CostsView } from '../features/costs/CostsView'
+import { apiRange, previousRange, rangeFor } from '../features/costs/costRange'
 import { mockFetch, tat } from './support'
 
 const NOW = new Date('2026-12-22T09:00:00Z')

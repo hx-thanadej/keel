@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import App from '../App'
-import { applyStoredTheme, THEME_KEY } from '../theme'
+import App from '../app/App'
+import { applyStoredTheme, THEME_KEY } from '../lib/theme'
 import { tenantRoutes, mockFetch, operator } from './support'
 
 afterEach(() => {

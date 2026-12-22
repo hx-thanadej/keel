@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import axe from 'axe-core'
-import type { Principal } from '../api'
+import type { Principal } from '../lib/api'
 
 export const home = 'h-1'
 export const tat = 't-1'

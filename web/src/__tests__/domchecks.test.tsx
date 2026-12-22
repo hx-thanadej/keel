@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { readdirSync, readFileSync } from 'node:fs'
-import App from '../App'
+import App from '../app/App'
 import { domProblems, headingOrderViolations } from './support'
 
 afterEach(() => {
@@ -42,7 +42,7 @@ describe('the markup checks catch what axe 4 and jsdom cannot', () => {
 describe('an error is announced the moment it appears', () => {
   it('in the source: every element with the error-notice class carries role="alert" or aria-live', () => {
     const bad: string[] = []
-    for (const f of readdirSync('src').filter((f) => /\.tsx$/.test(f))) {
+    for (const f of readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx$/.test(f) && !f.startsWith('__tests__'))) {
       const text = readFileSync(`src/${f}`, 'utf8')
       for (const m of text.matchAll(/notice error/g)) {
         const open = text.lastIndexOf('<', m.index)

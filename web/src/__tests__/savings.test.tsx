@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import { SavingsView } from '../SavingsView'
-import type { Savings } from '../api'
+import { SavingsView } from '../features/savings/SavingsView'
+import type { Savings } from '../lib/api'
 import { mockFetch, tat, tenantRoutes } from './support'
 
 afterEach(() => {

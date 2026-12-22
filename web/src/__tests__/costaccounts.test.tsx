@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { CostsView } from '../CostsView'
+import { CostsView } from '../features/costs/CostsView'
 import { mockFetch, tat } from './support'
 
 afterEach(() => {

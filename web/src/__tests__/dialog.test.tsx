@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { Ask } from '../Dialog'
-import { useDialog } from '../useDialog'
+import type { Ask } from '../components/Dialog'
+import { useDialog } from '../components/useDialog'
 
 afterEach(cleanup)
 
