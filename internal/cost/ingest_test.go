@@ -171,3 +171,68 @@ func TestDailyCostAndUnallocatedKPI(t *testing.T) {
 		t.Errorf("kpi %+v", kpi)
 	}
 }
+
+// A load that stops half way (here: a row the database refuses) must leave the month as it was and open to a retry,
+// even when it was to be the final one.
+func TestFailedLoadLeavesNoTraceInTotalsAndCanBeRetried(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	in := &cost.Ingester{Store: w.s}
+	line := cost.Line{BillingAccountID: "payer", SubAccountID: "200046202634", ServiceName: "CVM", ChargeCategory: "Usage", BilledCost: "10", BillingCurrency: "USD",
+		ChargePeriodStart: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), ChargePeriodEnd: time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)}
+	bad := line
+	bad.ListCost = "not a number"
+	load := cost.Load{Provider: "tencent", BillingAccountID: "payer", BillingPeriod: line.ChargePeriodStart, Source: "test", Final: true, Lines: []cost.Line{bad}}
+	if _, err := in.Load(ctx, load); err == nil {
+		t.Fatal("the bad load succeeded")
+	}
+	load.Lines = []cost.Line{line}
+	if _, err := in.Load(ctx, load); err != nil {
+		t.Fatalf("retry after a failed load: %v", err)
+	}
+	k, err := cost.Queries{Store: w.s}.Unallocated(ctx, w.home, line.ChargePeriodStart, line.ChargePeriodEnd)
+	must(t, err)
+	if k.Total != "10.00" {
+		t.Fatalf("total = %s, want 10.00 (the failed load must not count)", k.Total)
+	}
+}
+
+// Two server copies, or an upload during the hourly pull, load the same month at once. The second must wait for the
+// first to finish: interleaved, each could retire the other or leave the month half one and half the other.
+func TestSecondLoadOfAMonthWaitsForTheFirst(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	in := &cost.Ingester{Store: w.s}
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	line := cost.Line{BillingAccountID: "payer", SubAccountID: "200046202634", ServiceName: "CVM", ChargeCategory: "Usage", BilledCost: "10", BillingCurrency: "USD",
+		ChargePeriodStart: start, ChargePeriodEnd: start.AddDate(0, 0, 1)}
+
+	// Freeze the cost rows, so the first load stops half way.
+	freeze := storetest.Superuser(t, w.s)
+	tx, err := freeze.Begin(ctx)
+	must(t, err)
+	_, err = tx.Exec(ctx, `LOCK TABLE cost_facts IN EXCLUSIVE MODE`)
+	must(t, err)
+	errs := make(chan error, 2)
+	for range cap(errs) {
+		go func() {
+			_, err := in.Load(ctx, cost.Load{Provider: "tencent", BillingAccountID: "payer", BillingPeriod: start, Source: "test", Lines: []cost.Line{line}})
+			errs <- err
+		}()
+	}
+	time.Sleep(time.Second)
+	var started int
+	must(t, storetest.Superuser(t, w.s).QueryRow(ctx, `SELECT count(*) FROM cost_loads`).Scan(&started))
+	must(t, tx.Rollback(ctx))
+	for range cap(errs) {
+		must(t, <-errs)
+	}
+	if started != 1 {
+		t.Fatalf("%d loads of the month were under way at once, want 1", started)
+	}
+	k, err := cost.Queries{Store: w.s}.Unallocated(ctx, w.home, start, start.AddDate(0, 1, 0))
+	must(t, err)
+	if k.Total != "10.00" {
+		t.Fatalf("total %s, want 10.00 from one live load", k.Total)
+	}
+}

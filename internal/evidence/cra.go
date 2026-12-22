@@ -91,16 +91,8 @@ func (c CRA) Run(ctx context.Context) (int, error) {
 	if c.Now != nil {
 		now = c.Now
 	}
-	rows, err := c.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return 0, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, err
-	}
 	raised := 0
-	for _, tenant := range tenants {
+	err = c.Store.EachTenant(ctx, func(tenant string) error {
 		err := c.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT f.fingerprint, f.service_id::text, s.slug, f.project_id::text, s.team_id::text FROM findings f JOIN services s ON s.id = f.service_id
 				WHERE f.status = 'open' AND f.kind = 'vulnerability' AND f.fingerprint LIKE 'vuln:CVE-%'
@@ -155,8 +147,9 @@ func (c CRA) Run(ctx context.Context) (int, error) {
 			return nil
 		})
 		if err != nil {
-			return raised, err
+			return err
 		}
-	}
-	return raised, nil
+		return nil
+	})
+	return raised, err
 }

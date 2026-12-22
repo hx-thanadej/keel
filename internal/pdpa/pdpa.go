@@ -224,12 +224,4 @@ func (s Service) Overview(ctx context.Context, tenant string) (Overview, error) 
 	return out, err
 }
 
-func tenants(ctx context.Context, s *store.Store) ([]string, error) {
-	rows, err := s.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
-}
-
 var keelActor = activity.Actor{Type: activity.ActorKeel, UID: "keel:pdpa"}

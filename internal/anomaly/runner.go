@@ -43,22 +43,15 @@ func (r *Runner) Run(ctx context.Context) (RunResult, error) {
 	}
 	n := now().UTC()
 	asOf := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
-	rows, err := r.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return RunResult{}, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return RunResult{}, err
-	}
 	var res RunResult
-	for _, t := range tenants {
+	err := r.Store.EachTenant(ctx, func(t string) error {
 		err := r.Store.InTenant(ctx, t, func(tx pgx.Tx) error { return r.tenant(ctx, tx, t, asOf, n, &res) })
 		if err != nil {
-			return res, fmt.Errorf("tenant %s: %w", t, err)
+			return err
 		}
-	}
-	return res, nil
+		return nil
+	})
+	return res, err
 }
 
 func (r *Runner) tenant(ctx context.Context, tx pgx.Tx, tenant string, asOf, now time.Time, res *RunResult) error {

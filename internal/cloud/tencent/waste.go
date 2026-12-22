@@ -38,6 +38,8 @@ type Waste struct {
 	Addresses AddressAPI
 	LBs       LBAPI
 	CVM       CVMAPI
+
+	readOnly bool // the identity is a stored key, which cleans nothing (ADR-0022)
 }
 
 // NewWaste builds clients for one account's credentials.
@@ -63,7 +65,7 @@ func NewWaste(region string, creds common.Provider) (*Waste, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Waste{Disks: d, Addresses: a, LBs: l, CVM: c}, nil
+	return &Waste{Disks: d, Addresses: a, LBs: l, CVM: c, readOnly: IsReadOnly(cred)}, nil
 }
 
 func str(p *string) string {
@@ -184,8 +186,11 @@ func countTargets(ls []*clb.ListenerBackend) int {
 func CountTargets(ls []*clb.ListenerBackend) int { return countTargets(ls) }
 
 // Delete implements rightsize.Cleaner: disks are snapshotted, then
-// terminated (pay-as-you-go only); EIPs are released. Anything else is refused.
+// terminated (pay-as-you-go only); EIPs are released. Both are checked again first. Anything else is refused.
 func (w *Waste) Delete(ctx context.Context, it rightsize.WasteItem) (string, error) {
+	if w.readOnly { // refuse before the checks below, so nothing at all is sent
+		return "", fmt.Errorf("tencent waste cleanup %w", ErrReadOnly)
+	}
 	switch it.Kind {
 	case "unattached_disk":
 		d, err := w.Disks.DescribeDisksWithContext(ctx, &cbs.DescribeDisksRequest{DiskIds: []*string{&it.ResourceID}})
@@ -212,6 +217,14 @@ func (w *Waste) Delete(ctx context.Context, it rightsize.WasteItem) (string, err
 		}
 		return id, nil
 	case "unbound_eip":
+		// The advice is days old: the address may be in use again, and a released one cannot be counted on back.
+		a, err := w.Addresses.DescribeAddressesWithContext(ctx, &vpc.DescribeAddressesRequest{AddressIds: []*string{&it.ResourceID}})
+		if err != nil {
+			return "", err
+		}
+		if a.Response == nil || len(a.Response.AddressSet) != 1 || str(a.Response.AddressSet[0].AddressStatus) != "UNBIND" {
+			return "", errors.New("address is in use now or gone; not releasing")
+		}
 		if _, err := w.Addresses.ReleaseAddressesWithContext(ctx, &vpc.ReleaseAddressesRequest{AddressIds: []*string{&it.ResourceID}}); err != nil {
 			return "", fmt.Errorf("ReleaseAddresses: %w", err)
 		}

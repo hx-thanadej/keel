@@ -50,21 +50,14 @@ func (e OffHoursEngine) Run(ctx context.Context) (OffHoursResult, error) {
 	if e.Now != nil {
 		now = e.Now
 	}
-	rows, err := e.Service.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
 	asOf := now().UTC().Truncate(24 * time.Hour)
-	for _, tenant := range tenants {
+	err := e.Service.Store.EachTenant(ctx, func(tenant string) error {
 		if err := e.tenant(ctx, tenant, asOf, &res); err != nil {
-			return res, fmt.Errorf("tenant %s: %w", tenant, err)
+			return err
 		}
-	}
-	return res, nil
+		return nil
+	})
+	return res, err
 }
 
 func (e OffHoursEngine) tenant(ctx context.Context, tenant string, asOf time.Time, res *OffHoursResult) error {

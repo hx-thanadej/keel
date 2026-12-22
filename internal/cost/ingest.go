@@ -67,6 +67,12 @@ func (in *Ingester) Load(ctx context.Context, l Load) (LoadResult, error) {
 	if err := pool.QueryRow(ctx, `SELECT home_tenant_id()::text`).Scan(&home); err != nil || home == nil {
 		return LoadResult{}, errors.New("cost ingest needs a home tenant")
 	}
+	// One load of a month at a time, across replicas and uploads: its steps are separate transactions.
+	release, err := in.Store.Lock(ctx, "keel.cost."+l.Provider+"."+l.BillingAccountID+"."+period.Format("2006-01"))
+	if err != nil {
+		return LoadResult{}, err
+	}
+	defer release()
 
 	// Who owns each sub account?
 	subs := map[string]bool{}
@@ -159,12 +165,10 @@ func (in *Ingester) Load(ctx context.Context, l Load) (LoadResult, error) {
 	}
 	slices.Sort(touched)
 
-	// 1. Register the load (home Tenant), refusing if the period is final.
+	// 1. Register the load (home Tenant), refusing if the period is final. It is registered as superseded and not
+	// final, and becomes the live load only in step 4: one that stops half way counts in no total and blocks no retry.
 	var previous []string
 	err = in.Store.InTenant(ctx, *home, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('keel.cost.' || $1 || '.' || $2 || '.' || $3))`, l.Provider, l.BillingAccountID, period.Format("2006-01")); err != nil {
-			return err
-		}
 		var final bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cost_loads WHERE provider = $1 AND billing_account_id = $2 AND billing_period = $3 AND is_final)`,
 			l.Provider, l.BillingAccountID, period).Scan(&final); err != nil {
@@ -173,8 +177,8 @@ func (in *Ingester) Load(ctx context.Context, l Load) (LoadResult, error) {
 		if final {
 			return ErrPeriodFinal
 		}
-		prevRows, err := tx.Query(ctx, `SELECT DISTINCT unnest(touched_tenants)::text FROM cost_loads WHERE provider = $1 AND billing_account_id = $2 AND billing_period = $3 AND superseded_at IS NULL`,
-			l.Provider, l.BillingAccountID, period)
+		prevRows, err := tx.Query(ctx, `SELECT DISTINCT unnest(touched_tenants)::text FROM cost_loads WHERE provider = $1 AND billing_account_id = $2 AND billing_period = $3`,
+			l.Provider, l.BillingAccountID, period) // every load, so a half-written one's rows are switched off too
 		if err != nil {
 			return err
 		}
@@ -182,9 +186,9 @@ func (in *Ingester) Load(ctx context.Context, l Load) (LoadResult, error) {
 		if err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `INSERT INTO cost_loads (tenant_id, provider, billing_account_id, billing_period, source, is_final, line_count, total_billed, unallocated_billed, currency, touched_tenants, dropped_lines, dropped_billed)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8::numeric, $9::numeric, $10, $11::uuid[], $12, $13::numeric) RETURNING id::text`,
-			*home, l.Provider, l.BillingAccountID, period, l.Source, l.Final, len(l.Lines), total.FloatString(6), unalloc.FloatString(6), currency, touched,
+		return tx.QueryRow(ctx, `INSERT INTO cost_loads (tenant_id, provider, billing_account_id, billing_period, source, superseded_at, line_count, total_billed, unallocated_billed, currency, touched_tenants, dropped_lines, dropped_billed)
+			VALUES ($1, $2, $3, $4, $5, now(), $6, $7::numeric, $8::numeric, $9, $10::uuid[], $11, $12::numeric) RETURNING id::text`,
+			*home, l.Provider, l.BillingAccountID, period, l.Source, len(l.Lines), total.FloatString(6), unalloc.FloatString(6), currency, touched,
 			res.Dropped, dropped.FloatString(6)).Scan(&res.LoadID)
 	})
 	if err != nil {
@@ -241,10 +245,14 @@ func (in *Ingester) Load(ctx context.Context, l Load) (LoadResult, error) {
 			return LoadResult{}, fmt.Errorf("activate load for tenant %s: %w", tenant, err)
 		}
 	}
+	// 4. Make it the live load, in one step with retiring the others.
 	err = in.Store.InTenant(ctx, *home, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE cost_loads SET superseded_at = now()
+		if _, err := tx.Exec(ctx, `UPDATE cost_loads SET superseded_at = now()
 			WHERE provider = $1 AND billing_account_id = $2 AND billing_period = $3 AND superseded_at IS NULL AND id <> $4`,
-			l.Provider, l.BillingAccountID, period, res.LoadID)
+			l.Provider, l.BillingAccountID, period, res.LoadID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE cost_loads SET superseded_at = NULL, is_final = $2 WHERE id = $1`, res.LoadID, l.Final)
 		return err
 	})
 	return res, err

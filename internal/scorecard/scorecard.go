@@ -160,20 +160,12 @@ func (s Service) Compute(ctx context.Context, tenant string) (Report, error) {
 
 // Snapshot stores today's scores for every Tenant (daily job).
 func (s Service) Snapshot(ctx context.Context) (int, error) {
-	rows, err := s.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return 0, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, err
-	}
 	day := s.now().UTC().Format("2006-01-02")
 	n := 0
-	for _, tenant := range tenants {
+	err := s.Store.EachTenant(ctx, func(tenant string) error {
 		rep, err := s.Compute(ctx, tenant)
 		if err != nil {
-			return n, err
+			return err
 		}
 		if err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			for _, c := range rep.Cards {
@@ -187,8 +179,9 @@ func (s Service) Snapshot(ctx context.Context) (int, error) {
 			}
 			return nil
 		}); err != nil {
-			return n, err
+			return err
 		}
-	}
-	return n, nil
+		return nil
+	})
+	return n, err
 }

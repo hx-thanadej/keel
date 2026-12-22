@@ -77,19 +77,16 @@ const locationsSQL = `SELECT DISTINCT 'cloud_account', f.provider || ':' || coal
 // the set is an open Finding until it is back inside or gone. A Location
 // whose region is unknown is named in the run's Activity as not checked.
 func (s Service) RunResidency(ctx context.Context) ([]ResidencyRun, error) {
-	list, err := tenants(ctx, s.Store)
-	if err != nil {
-		return nil, err
-	}
 	var out []ResidencyRun
-	for _, tenant := range list {
+	err := s.Store.EachTenant(ctx, func(tenant string) error {
 		r, err := s.CheckResidency(ctx, tenant)
 		if err != nil {
-			return out, fmt.Errorf("tenant %s: %w", tenant, err)
+			return err
 		}
 		out = append(out, r)
-	}
-	return out, nil
+		return nil
+	})
+	return out, err
 }
 
 // CheckResidency runs the check for one Tenant.

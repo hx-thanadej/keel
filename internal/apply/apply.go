@@ -216,41 +216,40 @@ type SyncResult struct{ Applied, Reopened int }
 // when the PR was closed without merging.
 func (a Applier) Sync(ctx context.Context) (SyncResult, error) {
 	var res SyncResult
-	rows, err := a.Recs.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
 	keel := activity.Actor{Type: activity.ActorKeel, UID: "keel:apply"}
-	for _, t := range tenants {
+	err := a.Recs.Store.EachTenant(ctx, func(t string) error {
 		recs, err := a.Recs.List(ctx, t, rightsize.Filter{State: "accepted"})
 		if err != nil {
-			return res, err
+			return err
 		}
+		var errs []error
 		for _, r := range recs {
-			if r.PRURL == nil {
-				continue
-			}
-			pr, err := a.Git.PR(ctx, *r.PRURL)
-			if err != nil {
-				return res, err
-			}
-			switch {
-			case pr.Merged:
-				if err := a.Recs.MarkApplied(ctx, t, r.ID, "merged "+*r.PRURL, *r.PRURL, keel); err != nil {
-					return res, err
+			if err := func() error {
+				if r.PRURL == nil {
+					return nil
 				}
-				res.Applied++
-			case pr.State == "closed":
-				if err := a.Recs.Reopen(ctx, t, r.ID, "pull request closed without merging", keel); err != nil {
-					return res, err
+				pr, err := a.Git.PR(ctx, *r.PRURL)
+				if err != nil {
+					return err
 				}
-				res.Reopened++
+				switch {
+				case pr.Merged:
+					if err := a.Recs.MarkApplied(ctx, t, r.ID, "merged "+*r.PRURL, *r.PRURL, keel); err != nil {
+						return err
+					}
+					res.Applied++
+				case pr.State == "closed":
+					if err := a.Recs.Reopen(ctx, t, r.ID, "pull request closed without merging", keel); err != nil {
+						return err
+					}
+					res.Reopened++
+				}
+				return nil
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("recommendation %s: %w", r.ID, err))
 			}
 		}
-	}
-	return res, nil
+		return errors.Join(errs...)
+	})
+	return res, err
 }

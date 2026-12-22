@@ -283,16 +283,8 @@ func (s Service) Remind(ctx context.Context) (int, error) {
 	if now.Sub(start) < time.Duration(reminderBy)*24*time.Hour {
 		return 0, nil
 	}
-	rows, err := s.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return 0, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, err
-	}
 	opened := 0
-	for _, tenant := range tenants {
+	err := s.Store.EachTenant(ctx, func(tenant string) error {
 		err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			tag, err := tx.Exec(ctx, `INSERT INTO findings (tenant_id, kind, fingerprint, severity, title, detail, first_seen_at)
 				SELECT $1, 'maturity_assessment_due', $2, 'low', $3, $4, $6
@@ -306,10 +298,11 @@ func (s Service) Remind(ctx context.Context) (int, error) {
 			return err
 		})
 		if err != nil {
-			return opened, fmt.Errorf("tenant %s: %w", tenant, err)
+			return err
 		}
-	}
-	return opened, nil
+		return nil
+	})
+	return opened, err
 }
 
 // SystemActor is Keel itself.

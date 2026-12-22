@@ -74,15 +74,7 @@ type ReconcileResult struct {
 // delivered.
 func (s Service) Reconcile(ctx context.Context) (ReconcileResult, error) {
 	var res ReconcileResult
-	rows, err := s.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, tenant := range tenants {
+	err := s.Store.EachTenant(ctx, func(tenant string) error {
 		var ts []target
 		if err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT e.id::text, p.slug, e.name, p.config_repo, p.registry_namespace, e.admission_mode, e.admission_hash
@@ -98,41 +90,48 @@ func (s Service) Reconcile(ctx context.Context) (ReconcileResult, error) {
 			})
 			return err
 		}); err != nil {
-			return res, err
+			return err
 		}
+		var errs []error
 		for _, t := range ts {
-			res.Environments++
-			if t.repo == "" || t.namespace == "" {
-				res.Skipped++ // nothing to protect yet, or nowhere to deliver
-				continue
-			}
-			doc, hash, err := Render(Params{Project: t.project, Environment: t.env, Registry: s.Registry, Namespace: t.namespace, BuilderSubject: s.BuilderSubject, Mode: t.mode, RekorURL: s.RekorURL})
-			if err != nil {
-				return res, err
-			}
-			if hash == t.hash {
-				continue
-			}
-			url, err := s.deliver(ctx, t, doc, hash)
-			if err != nil {
-				return res, fmt.Errorf("%s/%s: %w", t.project, t.env, err)
-			}
-			res.PRs++
-			if err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
-				if _, err := tx.Exec(ctx, `UPDATE environments SET admission_hash = $2, admission_pr_url = $3 WHERE id = $1`, t.id, hash, url); err != nil {
+			if err := func() error {
+				res.Environments++
+				if t.repo == "" || t.namespace == "" {
+					res.Skipped++ // nothing to protect yet, or nowhere to deliver
+					return nil
+				}
+				doc, hash, err := Render(Params{Project: t.project, Environment: t.env, Registry: s.Registry, Namespace: t.namespace, BuilderSubject: s.BuilderSubject, Mode: t.mode, RekorURL: s.RekorURL})
+				if err != nil {
 					return err
 				}
-				_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/admission", Type: activity.AdmissionProposed, Subject: "environment/" + t.id,
-					Operation: "ProposeAdmissionPolicies", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
-					Resources:    []activity.Resource{{Type: "environment", UID: t.id}},
-					StatusDetail: fmt.Sprintf("%s (%s, %s) → %s", Version, t.mode, hash, url), Why: activity.Why{PR: url}})
-				return err
-			}); err != nil {
-				return res, err
+				if hash == t.hash {
+					return nil
+				}
+				url, err := s.deliver(ctx, t, doc, hash)
+				if err != nil {
+					return fmt.Errorf("%s/%s: %w", t.project, t.env, err)
+				}
+				res.PRs++
+				if err := s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
+					if _, err := tx.Exec(ctx, `UPDATE environments SET admission_hash = $2, admission_pr_url = $3 WHERE id = $1`, t.id, hash, url); err != nil {
+						return err
+					}
+					_, err := activity.Record(ctx, tx, activity.Activity{TenantID: tenant, Source: "keel/admission", Type: activity.AdmissionProposed, Subject: "environment/" + t.id,
+						Operation: "ProposeAdmissionPolicies", Kind: activity.Update, Actor: keelActor, Outcome: activity.Success,
+						Resources:    []activity.Resource{{Type: "environment", UID: t.id}},
+						StatusDetail: fmt.Sprintf("%s (%s, %s) → %s", Version, t.mode, hash, url), Why: activity.Why{PR: url}})
+					return err
+				}); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				errs = append(errs, fmt.Errorf("environment %s: %w", t.id, err))
 			}
 		}
-	}
-	return res, nil
+		return errors.Join(errs...)
+	})
+	return res, err
 }
 
 func (s Service) deliver(ctx context.Context, t target, doc []byte, hash string) (string, error) {

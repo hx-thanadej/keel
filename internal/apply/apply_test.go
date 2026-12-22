@@ -237,3 +237,37 @@ func scheduleRec(t *testing.T, a apply.Applier, tenant string, project *string, 
 	}
 	return r
 }
+
+func TestOneUnreadablePullRequestDoesNotBlockTheOthers(t *testing.T) {
+	ctx := context.Background()
+	dev := strings.Replace(deploy, "tat-crm-prod", "tat-crm", 1)
+	a, gh, tat, resize := setup(t, map[string]string{"k8s/prod/api.yaml": deploy, "k8s/dev/api.yaml": dev}, "https://github.com/hx/tat-crm")
+	project := mustGet(t, a, tat, resize).ProjectID
+	second := scheduleRec(t, a, tat, project, environment(t, a, tat, *project, "dev"), "tat-crm")
+	for _, id := range []string{resize, second.ID} {
+		if _, err := a.Apply(ctx, tat, id, by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, pr := range gh.PRs {
+		pr["merged"], pr["state"] = true, "closed"
+	}
+	list, err := a.Recs.List(ctx, tat, rightsize.Filter{State: "accepted"})
+	if err != nil || len(list) != 2 {
+		t.Fatalf("accepted %d %v", len(list), err)
+	}
+	// The first one looked at now points at something that cannot be read as a pull request.
+	if err := a.Recs.Store.InTenant(ctx, tat, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE recommendations SET pr_url = 'https://github.com/hx/tat-crm/issues/1' WHERE id = $1`, list[0].ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.Sync(ctx)
+	if err == nil || !strings.Contains(err.Error(), list[0].ID) {
+		t.Fatalf("err = %v, want one naming recommendation %s", err, list[0].ID)
+	}
+	if res.Applied != 1 {
+		t.Fatalf("applied %d, want the other one", res.Applied)
+	}
+}

@@ -120,20 +120,13 @@ func replicas(c *container) float64 {
 // Run evaluates every Tenant.
 func (e K8sEngine) Run(ctx context.Context) (K8sResult, error) {
 	res := K8sResult{Skipped: map[string]int{}}
-	rows, err := e.Service.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return res, err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return res, err
-	}
-	for _, t := range tenants {
+	err := e.Service.Store.EachTenant(ctx, func(t string) error {
 		if err := e.tenant(ctx, t, &res); err != nil {
-			return res, fmt.Errorf("tenant %s: %w", t, err)
+			return err
 		}
-	}
-	return res, nil
+		return nil
+	})
+	return res, err
 }
 
 func (e K8sEngine) tenant(ctx context.Context, tenant string, res *K8sResult) error {
