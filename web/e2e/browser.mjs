@@ -122,7 +122,7 @@ for (const long of [false, true]) {
   }
 }
 
-// ---- 1b. The menu's collapse button stays on screen on a page longer than the window, before and after scrolling.
+// ---- 1b. The menu's collapse button sits at the bottom of the window on a long page, before and after scrolling.
 for (const [tab, slug] of pages) {
   const page = await open({ width: 900, height: 500, dark: false, long: false })
   await settle(page, tab, slug)
@@ -132,9 +132,10 @@ for (const [tab, slug] of pages) {
       const b = document.querySelector('.rail-toggle')?.getBoundingClientRect()
       return b ? { top: Math.round(b.top), bottom: Math.round(b.bottom), height: window.innerHeight } : null
     }, at)
-    if (!r || r.top < 0 || r.bottom > r.height) {
+    // On screen, and at the bottom: not floating up as the page scrolls.
+    if (!r || r.top < 0 || r.bottom > r.height || r.height - r.bottom > 16) {
       failed++
-      console.error(`FAIL ${tab}: the collapse button is off screen at the ${at} of the page: ${JSON.stringify(r)}`)
+      console.error(`FAIL ${tab}: the collapse button is not at the bottom of the window at the ${at} of the page: ${JSON.stringify(r)}`)
     }
   }
   await page.close()
