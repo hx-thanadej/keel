@@ -556,6 +556,7 @@ var cloudMethods = map[string]string{
 	"tencent.Inventory.InstanceTypes":                                   read,
 	"tencent.Invoices.InvoiceTotal":                                     read,
 	"tencent.BillDetails.MonthLines":                                    read,
+	"tencent.CostExplorer.MonthLines":                                   read,
 	"tencent.KeyAPI.ListAccessKeysWithContext":                          read,
 	"tencent.KeyAPI.ListUsersWithContext":                               read,
 	"tencent.KeyAPI.UpdateAccessKeyWithContext":                         "leaked key",

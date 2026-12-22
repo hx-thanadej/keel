@@ -21,7 +21,8 @@
 //	KEEL_ARCHIVE_ENDPOINT tencent: e.g. cos.ap-bangkok.myqcloud.com; aws: optional, default s3.<region>.amazonaws.com
 //	KEEL_ARCHIVE_RETENTION_DAYS  aws: COMPLIANCE retention per object, default 2555 (7 years), minimum 365
 //	                    credentials are keyless: aws web identity or instance role; tencent STS
-//	KEEL_TENCENT_BILL_SOURCE   cos (default: FOCUS files in a COS bucket) | api (pull DescribeBillDetail; needs only KEEL_TENCENT_PAYER_UIN)
+//	KEEL_TENCENT_BILL_SOURCE   cos (default: FOCUS files in a COS bucket) | api (pull DescribeBillDetail; needs only KEEL_TENCENT_PAYER_UIN) |
+//	                           cost-explorer (the Cost Explorer view, for an account whose bill a distributor holds; needs KEEL_TENCENT_BILL_CURRENCY)
 //	KEEL_TENCENT_BILL_BUCKET   cos: COS bucket where the payer's Bill Storage delivers FOCUS bills
 //	KEEL_TENCENT_BILL_PREFIX   cos: object prefix of the FOCUS bill files
 //	KEEL_TENCENT_PAYER_UIN     payer account id (FOCUS BillingAccountId)
@@ -1261,13 +1262,16 @@ func tencentBillRun(st *store.Store, base common.Provider, endpoint string) (fun
 		if currency != "" {
 			return nil, errors.New("KEEL_TENCENT_BILL_CURRENCY applies only to KEEL_TENCENT_BILL_SOURCE=api; FOCUS files name their currency")
 		}
-	case "api":
+	case "api", "cost-explorer":
 		if payer == "" {
-			return nil, errors.New("KEEL_TENCENT_PAYER_UIN is required with KEEL_TENCENT_BILL_SOURCE=api")
+			return nil, fmt.Errorf("KEEL_TENCENT_PAYER_UIN is required with KEEL_TENCENT_BILL_SOURCE=%s", source)
+		}
+		if source == "cost-explorer" && currency == "" {
+			return nil, errors.New("KEEL_TENCENT_BILL_CURRENCY is required with KEEL_TENCENT_BILL_SOURCE=cost-explorer: the view carries no currency")
 		}
 		for _, v := range []string{"KEEL_TENCENT_BILL_BUCKET", "KEEL_TENCENT_BILL_PREFIX", "KEEL_TENCENT_BILL_MODE"} {
 			if os.Getenv(v) != "" {
-				return nil, fmt.Errorf("%s applies only to KEEL_TENCENT_BILL_SOURCE=cos; unset it with source api", v)
+				return nil, fmt.Errorf("%s applies only to KEEL_TENCENT_BILL_SOURCE=cos; unset it with source %s", v, source)
 			}
 		}
 		if currency != "" {
@@ -1276,7 +1280,7 @@ func tencentBillRun(st *store.Store, base common.Provider, endpoint string) (fun
 			}
 		}
 	default:
-		return nil, fmt.Errorf("KEEL_TENCENT_BILL_SOURCE must be cos or api, not %q", source)
+		return nil, fmt.Errorf("KEEL_TENCENT_BILL_SOURCE must be cos, api or cost-explorer, not %q", source)
 	}
 	creds, err := billCredentials(st, base, payer, os.Getenv("KEEL_TENCENT_BILL_ROLE"), region, endpoint)
 	if err != nil {
@@ -1284,9 +1288,17 @@ func tencentBillRun(st *store.Store, base common.Provider, endpoint string) (fun
 	}
 	invoices := tencent.Invoices{Region: region, Creds: creds, Endpoint: endpoint}
 	in := &cost.Ingester{Store: st}
-	if source == "api" {
-		bp := &cost.BillPull{Ingester: in, Provider: "tencent", BillingAccountID: payer, Invoices: invoices,
-			Details: &tencent.BillDetails{Region: region, Creds: creds, Endpoint: endpoint, Currency: currency}}
+	if source == "api" || source == "cost-explorer" {
+		var details cost.BillDetails = &tencent.BillDetails{Region: region, Creds: creds, Endpoint: endpoint, Currency: currency}
+		if source == "cost-explorer" {
+			details = &tencent.CostExplorer{Region: region, Creds: creds, Endpoint: endpoint, Currency: currency}
+		}
+		// The Cost Explorer view has no invoice to reconcile with: the distributor holds it.
+		var reconcile cost.InvoiceSource = invoices
+		if source == "cost-explorer" {
+			reconcile = nil
+		}
+		bp := &cost.BillPull{Ingester: in, Provider: "tencent", BillingAccountID: payer, Invoices: reconcile, Details: details}
 		return func(ctx context.Context) ([]cost.SyncedLoad, error) {
 			rep, err := bp.Run(ctx)
 			slog.Info("tencent bill pull", "loads", len(rep.Loads), "unchanged", rep.Unchanged, "empty", rep.Empty, "blocked", rep.Blocked)

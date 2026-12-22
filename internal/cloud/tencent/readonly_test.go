@@ -306,6 +306,13 @@ func TestReadsAreExactlyKeelsReads(t *testing.T) {
 			}
 		}
 	}
+	// A read made through the generic client names its service and action as strings.
+	generic := regexp.MustCompile(`NewCommonRequest\("(\w+)", "[^"]+", "(\w+)"\)`)
+	for _, f := range repoGoFiles(t) {
+		for _, m := range generic.FindAllStringSubmatch(string(f.src), -1) {
+			made[m[1]+":"+m[2]] = true
+		}
+	}
 	readish := regexp.MustCompile(`:(Describe|List|Get|LookUp|Query)`)
 	for a := range made {
 		if (readish.MatchString(a) || a == "sts:AssumeRole") && !tencent.Reads[a] {

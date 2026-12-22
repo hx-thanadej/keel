@@ -19,10 +19,13 @@ func TestTencentBillSourceIsValidated(t *testing.T) {
 		want string // error substring; "" means sync off
 	}{
 		{"off by default", map[string]string{}, ""},
-		{"unknown source", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "s3", "KEEL_TENCENT_PAYER_UIN": "200045645249"}, "must be cos or api"},
+		{"unknown source", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "s3", "KEEL_TENCENT_PAYER_UIN": "200045645249"}, "must be cos, api or cost-explorer"},
 		{"api needs the payer", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "api"}, "KEEL_TENCENT_PAYER_UIN is required"},
 		{"api refuses a bucket", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "api", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_BUCKET": "b"}, "KEEL_TENCENT_BILL_BUCKET applies only"},
 		{"api refuses a file mode", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "api", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_MODE": "cumulative"}, "KEEL_TENCENT_BILL_MODE applies only"},
+		{"cost-explorer needs the payer", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "cost-explorer", "KEEL_TENCENT_BILL_CURRENCY": "USD"}, "KEEL_TENCENT_PAYER_UIN is required"},
+		{"cost-explorer needs the currency", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "cost-explorer", "KEEL_TENCENT_PAYER_UIN": "200045645249"}, "KEEL_TENCENT_BILL_CURRENCY is required"},
+		{"cost-explorer refuses a bucket", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "cost-explorer", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_CURRENCY": "USD", "KEEL_TENCENT_BILL_BUCKET": "b"}, "applies only to KEEL_TENCENT_BILL_SOURCE=cos; unset it with source cost-explorer"},
 		{"cos needs the payer", map[string]string{"KEEL_TENCENT_BILL_BUCKET": "b"}, "KEEL_TENCENT_PAYER_UIN is required"},
 		{"api refuses a non-ISO currency", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "api", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_CURRENCY": "元"}, "KEEL_TENCENT_BILL_CURRENCY"},
 		{"api refuses an unsupported currency", map[string]string{"KEEL_TENCENT_BILL_SOURCE": "api", "KEEL_TENCENT_PAYER_UIN": "200045645249", "KEEL_TENCENT_BILL_CURRENCY": "JPY"}, "KEEL_TENCENT_BILL_CURRENCY"},
@@ -96,5 +99,64 @@ func TestTencentBillSourceAPIPullsTheBill(t *testing.T) {
 	}
 	if len(actions) == 0 || actions[0] != "DescribeBillDetail" {
 		t.Errorf("actions %v", actions)
+	}
+}
+
+// TestTencentBillSourceCostExplorerPullsTheBill drives source cost-explorer as the binary wires it, for an account
+// whose bill a distributor holds: the Cost Explorer view has the spend, and there is no invoice to reconcile (#29).
+func TestTencentBillSourceCostExplorerPullsTheBill(t *testing.T) {
+	st := storetest.New(t)
+	ctx := context.Background()
+	if _, err := st.CreateTenant(ctx, "harmonyx", "HarmonyX", true); err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Dimension, PeriodType, StartTime string
+			Filter                           struct{ BusinessIn []string }
+		}
+		_ = json.Unmarshal(body, &req)
+		actions = append(actions, r.Header.Get("X-TC-Action"))
+		if !strings.Contains(r.Header.Get("Authorization"), "Credential=base-id/") {
+			t.Errorf("signed %q", r.Header.Get("Authorization"))
+		}
+		first := req.StartTime[:10] // the first day of the month asked for
+		rows := []map[string]any{}
+		switch {
+		case req.Dimension == "OwnerUin" && req.PeriodType == "month":
+			rows = append(rows, map[string]any{"Name": "A", "Code": "200099999999", "SumCost": "5"})
+		case req.Dimension == "Business" && req.PeriodType == "month":
+			rows = append(rows, map[string]any{"Name": "Cloud Virtual Machine(CVM)", "Code": "p_cvm", "SumCost": "5"})
+		case req.Dimension == "OwnerUin" && req.PeriodType == "day" && len(req.Filter.BusinessIn) == 1:
+			rows = append(rows, map[string]any{"Name": "A", "Code": "200099999999", "ItemDetail": []any{map[string]any{"Period": first, "Cost": "5"}}})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Response": map[string]any{"Detail": rows, "RequestId": "r"}})
+	}))
+	defer srv.Close()
+	t.Setenv("KEEL_TENCENT_BILL_SOURCE", "cost-explorer")
+	t.Setenv("KEEL_TENCENT_PAYER_UIN", "200045645249")
+	t.Setenv("KEEL_TENCENT_BILL_CURRENCY", "USD")
+	for _, k := range []string{"KEEL_TENCENT_BILL_BUCKET", "KEEL_TENCENT_BILL_PREFIX", "KEEL_TENCENT_BILL_MODE", "KEEL_TENCENT_BILL_ROLE"} {
+		t.Setenv(k, "")
+	}
+	run, err := tencentBillRun(st, staticCreds{id: "base-id"}, srv.URL)
+	if err != nil || run == nil {
+		t.Fatalf("run %v err %v", run != nil, err)
+	}
+	loads, err := run(ctx)
+	if err != nil || len(loads) != 2 {
+		t.Fatalf("loads %+v err %v, want the previous and current month", loads, err)
+	}
+	for _, l := range loads {
+		if l.Lines != 1 || l.Unallocated != 1 || l.Reconcile != "pending" {
+			t.Errorf("load %+v, want one line, unallocated (the account is not registered), and nothing to reconcile with", l)
+		}
+	}
+	for _, a := range actions {
+		if a != "DescribeCustomerOwnCostExplorerSummary" {
+			t.Errorf("action %q: this source makes only the Cost Explorer read, and no invoice call", a)
+		}
 	}
 }
