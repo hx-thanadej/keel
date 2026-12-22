@@ -14,8 +14,12 @@ api:
 web:
 	cd web && pnpm install --frozen-lockfile && pnpm dev
 
+# The database tests must run: without them `go test` passes having skipped most of the suite.
+# `docker compose up -d postgres` provides the default database.
+KEEL_TEST_DATABASE_URL ?= postgres://postgres:postgres@localhost:5432/postgres
+
 test:
-	go test -race ./...
+	KEEL_TEST_DATABASE_URL=$(KEEL_TEST_DATABASE_URL) KEEL_REQUIRE_DB=1 go test -race ./...
 	cd web && pnpm test
 
 lint:

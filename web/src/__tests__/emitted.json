@@ -123,6 +123,7 @@
     "keel.service.code_scanning_source_changed",
     "keel.service.created",
     "keel.service.synced",
+    "keel.session.revoked",
     "keel.session.sign_in_failed",
     "keel.session.signed_in",
     "keel.session.signed_out",

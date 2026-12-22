@@ -69,6 +69,7 @@ rules := {
 	"maturity.read": read_roles,
 	"maturity.submit": {"platform_admin", "tenant_approver"},
 	"breakglass.manage": {"platform_admin", "security_lead"},
+	"session.revoke": {"platform_admin", "security_lead"},
 	"pdpa.read": {"platform_admin", "security_lead", "tenant_approver", "tenant_viewer"},
 	"pdpa.configure": {"platform_admin"},
 	"pdpa.breach": {"platform_admin", "security_lead"},

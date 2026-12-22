@@ -209,6 +209,7 @@ var (
 	SessionSignInFailed                      = typ("keel.session.sign_in_failed")
 	SessionSignedIn                          = typ("keel.session.signed_in")
 	SessionSignedOut                         = typ("keel.session.signed_out")
+	SessionsRevoked                          = typ("keel.session.revoked")
 	TeamCreated                              = typ("keel.team.created")
 	TenantCreated                            = typ("keel.tenant.created")
 	TenantCurrencyChanged                    = typ("keel.tenant.currency_changed")

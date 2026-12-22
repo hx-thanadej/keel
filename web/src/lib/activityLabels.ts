@@ -132,6 +132,7 @@ export const activityTypes: Record<string, string> = {
   'keel.session.sign_in_failed': 'failed to sign in',
   'keel.session.signed_in': 'signed in',
   'keel.session.signed_out': 'signed out',
+  'keel.session.revoked': 'signed someone out everywhere',
   'keel.team.created': 'created a team',
   'keel.tenant.created': 'created an organisation',
   'keel.tenant.currency_changed': 'changed the currency of an organisation',

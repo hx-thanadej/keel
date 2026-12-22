@@ -146,6 +146,7 @@ type BreakdownRow struct {
 	Effective string `json:"effective"`
 	Currency  string `json:"currency"`
 	Name      string `json:"name,omitempty"` // by="account": the Cloud Account's name, empty when it is not registered
+	MissingFX bool   `json:"missing_fx"`     // some of this row's spend had no exchange rate and is not in it
 }
 
 // Breakdown ranks services (by="service"), resources (by="resource") or using accounts (by="account", where key
@@ -161,7 +162,7 @@ func (q Queries) Breakdown(ctx context.Context, tenantID string, f DailyFilter, 
 		key, service = "coalesce(nullif(service_subcategory, ''), '(not reported)')", "''"
 	case "region":
 		key, service = "coalesce(nullif(region_id, ''), '(not reported)')", "''"
-		name = "coalesce((SELECT max(f.vendor->>'x_RegionName') FROM cost_facts f WHERE f.current AND f.region_id = k), '')"
+		name = "coalesce(max(rn), '')"
 	case "account":
 		key, service = "sub_account_id", "''"
 		name = "coalesce((SELECT max(a.name) FROM cloud_accounts a WHERE a.external_id = k), '')"
@@ -176,14 +177,15 @@ func (q Queries) Breakdown(ctx context.Context, tenantID string, f DailyFilter, 
 			SELECT k, `+service+`,
 			       to_char(sum(fx_convert(billed, cur, (SELECT currency FROM t), d)), 'FM999999999990.00'),
 			       to_char(sum(fx_convert(effective, cur, (SELECT currency FROM t), d)), 'FM999999999990.00'),
-			       (SELECT currency FROM t), `+name+`
-			FROM (SELECT `+key+` AS k, max(service_name) AS svc, billing_currency AS cur, (charge_period_start AT TIME ZONE 'UTC')::date AS d,
+			       (SELECT currency FROM t), `+name+`,
+			       coalesce(bool_or(fx_convert(effective, cur, (SELECT currency FROM t), d) IS NULL), false)
+			FROM (SELECT `+key+` AS k, max(service_name) AS svc, max(vendor->>'x_RegionName') AS rn, billing_currency AS cur, (charge_period_start AT TIME ZONE 'UTC')::date AS d,
 			             sum(billed_cost) AS billed, sum(coalesce(effective_cost, billed_cost)) AS effective
 			      FROM cost_facts
 			      WHERE current AND charge_period_start >= $1 AND charge_period_start < $2
 			        AND ($3 = '' OR project_id::text = $3) AND ($4 = '' OR environment_id::text = $4)
 			        AND ($6 = '' OR sub_account_id = $6)
-			      GROUP BY 1, 3, 4) x
+			      GROUP BY 1, 4, 5) x
 			GROUP BY 1, 2
 			ORDER BY sum(fx_convert(effective, cur, (SELECT currency FROM t), d)) DESC NULLS LAST
 			LIMIT $5`, f.From, f.To, f.ProjectID, f.EnvironmentID, limit, f.Account)
@@ -193,7 +195,7 @@ func (q Queries) Breakdown(ctx context.Context, tenantID string, f DailyFilter, 
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (BreakdownRow, error) {
 			var b BreakdownRow
 			var billed, eff *string
-			err := r.Scan(&b.Key, &b.Service, &billed, &eff, &b.Currency, &b.Name)
+			err := r.Scan(&b.Key, &b.Service, &billed, &eff, &b.Currency, &b.Name, &b.MissingFX)
 			if billed != nil {
 				b.Billed = *billed
 			}
