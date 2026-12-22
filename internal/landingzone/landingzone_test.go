@@ -2,12 +2,17 @@ package landingzone_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	cam "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cam/v20190116"
+	cloudaudit "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cloudaudit/v20190319"
+	organization "github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/organization/v20210331"
 
 	"github.com/hx-thanadej/keel/internal/landingzone"
 	"github.com/hx-thanadej/keel/internal/store"
@@ -230,5 +235,43 @@ func TestOutdatedBaselineIsReported(t *testing.T) {
 	}
 	if _, ok := openFindings(t, w)["landing_zone:100001:*:outdated"]; !ok {
 		t.Fatalf("findings %v", openFindings(t, w))
+	}
+}
+
+// A CAM action is a Tencent API's name, so every action the baseline names must be a method of that service's SDK
+// client. A name that is not (cloudaudit:DeleteAudit was one) is a policy Tencent may refuse to create, or a deny
+// that never matches the call it was meant to stop (#98).
+func TestBaselineActionsAreRealAPIs(t *testing.T) {
+	clients := map[string]reflect.Type{
+		"cam":          reflect.TypeOf(&cam.Client{}),
+		"cloudaudit":   reflect.TypeOf(&cloudaudit.Client{}),
+		"organization": reflect.TypeOf(&organization.Client{}),
+	}
+	checked := 0
+	for _, p := range landingzone.Tencent(landingzone.Options{AutomationRole: "KeelAutomation"}).Policies {
+		doc, _ := json.Marshal(p.Document)
+		var d struct {
+			Statement []struct{ Action []string }
+		}
+		if err := json.Unmarshal(doc, &d); err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range d.Statement {
+			for _, a := range st.Action {
+				svc, name, _ := strings.Cut(a, ":")
+				typ, ok := clients[svc]
+				if !ok {
+					t.Errorf("%s: %s names service %q, which this test has no SDK client for; add it", p.Name, a, svc)
+					continue
+				}
+				checked++
+				if _, found := typ.MethodByName(name); !found {
+					t.Errorf("%s: %s is not an API of the %s service", p.Name, a, svc)
+				}
+			}
+		}
+	}
+	if checked < 20 {
+		t.Fatalf("checked only %d actions; the baseline's shape changed", checked)
 	}
 }

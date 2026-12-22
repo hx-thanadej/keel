@@ -89,8 +89,8 @@ func Tencent(o Options) Baseline {
 			Document: map[string]any{"version": "2.0", "statement": []any{stmt([]string{"organization:QuitOrganization"})}}},
 		{Name: "keel_protect_audit", Type: "SERVICE_CONTROL_POLICY", Description: "Keel: CloudAudit tracking cannot be stopped, changed or deleted",
 			Document: map[string]any{"version": "2.0", "statement": []any{stmt([]string{
-				"cloudaudit:StopLogging", "cloudaudit:DeleteAudit", "cloudaudit:UpdateAudit",
-				"cloudaudit:DeleteAuditTrack", "cloudaudit:ModifyAuditTrack"})}}},
+				"cloudaudit:StopLogging", "cloudaudit:UpdateAudit",
+				"cloudaudit:DeleteAuditTrack", "cloudaudit:ModifyAuditTrack", "cloudaudit:ModifyEventsAuditTrack"})}}},
 		{Name: "keel_identities_via_keel", Type: "SERVICE_CONTROL_POLICY", Description: "Keel: only Keel creates CAM principals, keys and identity providers (ADR-0006, ADR-0007)",
 			Document: map[string]any{"version": "2.0", "statement": []any{identity}}},
 	}}
