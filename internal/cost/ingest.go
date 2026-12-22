@@ -67,6 +67,12 @@ func (in *Ingester) Load(ctx context.Context, l Load) (LoadResult, error) {
 	if err := pool.QueryRow(ctx, `SELECT home_tenant_id()::text`).Scan(&home); err != nil || home == nil {
 		return LoadResult{}, errors.New("cost ingest needs a home tenant")
 	}
+	// One load of a month at a time, across replicas and uploads: its steps are separate transactions.
+	release, err := in.Store.Lock(ctx, "keel.cost."+l.Provider+"."+l.BillingAccountID+"."+period.Format("2006-01"))
+	if err != nil {
+		return LoadResult{}, err
+	}
+	defer release()
 
 	// Who owns each sub account?
 	subs := map[string]bool{}
@@ -163,9 +169,6 @@ func (in *Ingester) Load(ctx context.Context, l Load) (LoadResult, error) {
 	// final, and becomes the live load only in step 4: one that stops half way counts in no total and blocks no retry.
 	var previous []string
 	err = in.Store.InTenant(ctx, *home, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('keel.cost.' || $1 || '.' || $2 || '.' || $3))`, l.Provider, l.BillingAccountID, period.Format("2006-01")); err != nil {
-			return err
-		}
 		var final bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM cost_loads WHERE provider = $1 AND billing_account_id = $2 AND billing_period = $3 AND is_final)`,
 			l.Provider, l.BillingAccountID, period).Scan(&final); err != nil {
