@@ -2,13 +2,13 @@ import { money } from './fmt'
 
 export type Bar = { label: string; parts: { name: string; tone: string; amount: number }[] }
 
-const W = 960
-const H = 260
-const LEFT = 48
+const W = 640
+const H = 180
+const LEFT = 40
 
 /**
  * Bars for a cost explorer. `stacked` piles each bar's parts (spend over time); otherwise the parts stand side by
- * side (months compared). The same figures are in the table below, so the chart is for the shape.
+ * side (months compared). The figures are in the legend, the table and the CSV, so the chart is for the shape.
  */
 export function CostChart({ bars, stacked, currency, label }: { bars: Bar[]; stacked: boolean; currency: string; label: string }) {
   const height = (b: Bar) => (stacked ? b.parts.reduce((a, p) => a + Math.max(p.amount, 0), 0) : Math.max(...b.parts.map((p) => p.amount), 0))
@@ -16,7 +16,7 @@ export function CostChart({ bars, stacked, currency, label }: { bars: Bar[]; sta
   if (top <= 0) return null
   const slot = (W - LEFT) / bars.length
   const width = Math.max(Math.min(slot * 0.75, 64), 2)
-  const every = Math.max(1, Math.ceil(bars.length / 10))
+  const every = Math.max(1, Math.ceil(bars.length / 7))
   const y = (v: number) => 10 + H - (v / top) * H
   return (
     <svg className="plot" viewBox={`0 0 ${W} ${H + 34}`} role="img" aria-label={`${label}, up to ${money(top, currency)}`}>

@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
-import { finops, type BreakdownRow, type CostSeries, type Granularity, type SeriesBy } from './api'
-import { money } from './fmt'
-import { NoCostsForMonth } from './BillSyncStatus'
-import { CostChart, type Bar } from './CostChart'
+import { useEffect, useMemo, useState } from 'react'
 import { TableRegion } from './TableRegion'
+import { finops, type BreakdownRow, type CostSeries, type DailyCost, type Granularity, type SeriesBy } from './api'
+import { money } from './fmt'
+import { CostChart, type Bar } from './CostChart'
+import { apiRange, previousRange, rangeFor, type Mode } from './costRange'
+import { Breakdown } from './Breakdown'
 import { providerName } from './labels'
-import { costsCsv, rangeFor, apiRange, type Mode } from './costRange'
+import { NoCostsForMonth } from './BillSyncStatus'
 
 const modes: [Mode, string][] = [
   ['daily', 'Daily'],
@@ -22,19 +23,26 @@ const categories: [SeriesBy, string][] = [
   ['provider', 'Provider'],
 ]
 
-/** Cost explorer: daily or monthly spend over a range, split by a category, as a chart and a table with totals. */
+/** Read-only cost view: spend over a range, by day or month and category, and by Project × Environment, with CSV export. */
 export function CostsView({ tenantId }: { tenantId: string }) {
   const [mode, setMode] = useState<Mode>('daily')
   const [range, setRange] = useState(() => rangeFor('daily', new Date()))
   const [by, setBy] = useState<SeriesBy>('none')
+  const [chart, setChart] = useState<{ series: CostSeries; by: SeriesBy; mode: Mode } | null>(null)
+  const [chartError, setChartError] = useState<string | null>(null)
+  const [rows, setRows] = useState<DailyCost[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [account, setAccount] = useState('')
   const [accounts, setAccounts] = useState<BreakdownRow[]>([])
-  const [data, setData] = useState<{ series: CostSeries; by: SeriesBy; mode: Mode } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
+  const [before, setBefore] = useState<DailyCost[]>([])
   const granularity: Granularity = mode === 'daily' ? 'day' : 'month'
   const { from, to } = apiRange(mode, range)
+  const previousFrom = previousRange(mode, range).from
   const backwards = range.from > range.to
+  const pickMode = (next: Mode) => {
+    setMode(next)
+    setRange(rangeFor(next, new Date()))
+  }
 
   // The accounts that spent in this range, for the filter. Without them the page still works, unfiltered.
   useEffect(() => {
@@ -53,47 +61,70 @@ export function CostsView({ tenantId }: { tenantId: string }) {
     if (backwards) return
     let stale = false
     finops
-      .series(tenantId, { from, to, granularity, by, account })
-      .then((series) => !stale && (setData({ series, by, mode }), setError(null)))
+      .daily(tenantId, from, to, account)
+      .then((r) => !stale && (setRows(r), setError(null)))
       .catch((e: Error) => !stale && setError(e.message))
+    return () => {
+      stale = true
+    }
+  }, [tenantId, from, to, account, backwards])
+
+  // The same length of time just before, only for the comparison figure.
+  useEffect(() => {
+    if (backwards) return
+    let stale = false
+    finops
+      .daily(tenantId, previousFrom, from, account)
+      .then((r) => !stale && setBefore(r))
+      .catch(() => !stale && setBefore([]))
+    return () => {
+      stale = true
+    }
+  }, [tenantId, previousFrom, from, account, backwards])
+
+  // The chart: by day or month, split by the chosen category. The server sums it exactly, in the organisation's currency.
+  useEffect(() => {
+    if (backwards) return
+    let stale = false
+    finops
+      .series(tenantId, { from, to, granularity, by, account })
+      .then((series) => !stale && (setChart({ series, by, mode }), setChartError(null)))
+      .catch((e: Error) => !stale && setChartError(e.message))
     return () => {
       stale = true
     }
   }, [tenantId, from, to, granularity, by, account, mode, backwards])
 
-  const pickMode = (next: Mode) => {
-    setMode(next)
-    setRange(rangeFor(next, new Date()))
-  }
+  // The summary figures add amounts up, so they are shown only when the range is in a single currency.
+  const summary = useMemo(() => {
+    if (!rows?.length || new Set(rows.map((r) => r.currency)).size !== 1) return null
+    const currency = rows[0].currency
+    const byDay = new Map<string, number>()
+    for (const r of rows) byDay.set(r.day.slice(0, 10), (byDay.get(r.day.slice(0, 10)) ?? 0) + Number(r.billed))
+    const days = [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([day, amount]) => ({ day, amount }))
+    const total = days.reduce((a, d) => a + d.amount, 0)
+    const previous = before.filter((r) => r.currency === currency).reduce((a, r) => a + Number(r.billed), 0)
+    const ranked = accounts.filter((a) => Number(a.effective) > 0)
+    const all = ranked.reduce((a, r) => a + Number(r.effective), 0)
+    const largest = !account && ranked.length > 1 && all > 0 ? { name: ranked[0].name || ranked[0].key, share: Math.round((Number(ranked[0].effective) / all) * 100) } : null
+    return { currency, days, total, previous, largest }
+  }, [rows, before, accounts, account])
 
-  const series = data?.series
-  const title = (i: CostSeries['items'][number]) => {
-    if (i.other) return 'Other'
-    if (data?.by === 'none') return 'Total cost'
-    if (data?.by === 'provider') return providerName(i.key)
-    if (data?.by === 'account') return i.name ? `${i.name} (${i.key})` : i.key
-    return i.name || i.key
-  }
-  const tone = (i: CostSeries['items'][number], n: number) => (i.other ? 'cother' : `c${n}`)
-  const compare = data?.mode === 'compare'
-  const bars: Bar[] = !series
-    ? []
-    : compare
-      ? series.items.map((i) => ({ label: title(i), parts: series.periods.map((p, n) => ({ name: p, tone: `c${n % 10}`, amount: Number(i.values[n]) })) }))
-      : series.periods.map((p, n) => ({ label: p, parts: series.items.map((i, k) => ({ name: title(i), tone: tone(i, k), amount: Number(i.values[n]) })) }))
-  const legend = !series ? [] : compare ? series.periods.map((p, n) => ({ name: p, tone: `c${n % 10}` })) : data?.by === 'none' ? [] : series.items.map((i, k) => ({ name: title(i), tone: tone(i, k) }))
-  const spent = series ? series.totals.filter((t) => Number(t) !== 0).length : 0
-  const change = (values: string[]) => {
-    if (values.length < 2) return '—'
-    const [a, b] = [Number(values[values.length - 2]), Number(values[values.length - 1])]
-    if (a === 0) return b === 0 ? '—' : 'new'
-    const percent = Math.round(((b - a) / a) * 100)
-    return `${percent > 0 ? '+' : ''}${percent}%`
-  }
+  const totals = useMemo(() => {
+    const m = new Map<string, { scope: string; currency: string; billed: number; effective: number }>()
+    for (const r of rows ?? []) {
+      const k = `${r.project_slug ?? 'Unallocated'} · ${r.environment_name || '—'} · ${providerName(r.provider)}`
+      const cur = m.get(k + r.currency) ?? { scope: k, currency: r.currency, billed: 0, effective: 0 }
+      cur.billed += Number(r.billed)
+      cur.effective += Number(r.effective ?? r.billed)
+      m.set(k + r.currency, cur)
+    }
+    return [...m.values()].sort((a, b) => b.effective - a.effective)
+  }, [rows])
 
   return (
     <section>
-      <div className="toolbar" role="group" aria-label="Cost filters">
+      <div className="toolbar">
         <select aria-label="Period" value={mode} onChange={(e) => pickMode(e.target.value as Mode)}>
           {modes.map(([id, name]) => (
             <option key={id} value={id}>
@@ -126,11 +157,9 @@ export function CostsView({ tenantId }: { tenantId: string }) {
             ))}
           </select>
         </label>
-        {series && series.items.length > 0 && (
-          <a className="action-link" download="keel-costs.csv" href={costsCsv(series, series.items.map(title))}>
-            Download CSV
-          </a>
-        )}
+        <a className="secondary" style={{ padding: '6px 12px', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)', textDecoration: 'none' }} href={finops.dailyCsvUrl(tenantId, from, to, account)} download>
+          Download CSV
+        </a>
       </div>
       {backwards && (
         <p className="notice error" role="alert">
@@ -142,90 +171,114 @@ export function CostsView({ tenantId }: { tenantId: string }) {
           {error}
         </p>
       )}
-      {series && series.items.length === 0 && !account && <NoCostsForMonth key={range.to} tenantId={tenantId} month={range.to.slice(0, 7)} />}
-      {series && series.items.length === 0 && account && <p className="muted">No spend for this account in this range.</p>}
-      {series && series.items.length > 0 && (
+      {rows && rows.length === 0 && !account && <NoCostsForMonth key={range.to} tenantId={tenantId} month={range.to.slice(0, 7)} />}
+      {rows && rows.length === 0 && account && <p className="muted">No spend for this account in this range.</p>}
+      {summary && (
         <>
           <div className="tiles" role="group" aria-label="Summary">
             <div className="tile">
               <div className="label">Total cost</div>
-              <div className="value">{money(series.total, series.currency)}</div>
+              <div className="value">{money(chart?.series.currency === summary.currency ? chart.series.total : summary.total, summary.currency)}</div>
               <div className="sub">
-                {series.periods[0]} ~ {series.periods[series.periods.length - 1]}
+                {summary.days.length} {summary.days.length === 1 ? 'day' : 'days'} with spend
               </div>
             </div>
             <div className="tile">
-              <div className="label">Average per {granularity}</div>
-              <div className="value">{money(spent ? Number(series.total) / spent : 0, series.currency)}</div>
-              <div className="sub">
-                over {spent} {granularity}
-                {spent === 1 ? '' : 's'} with spend
-              </div>
+              <div className="label">Period before</div>
+              <div className="value">{summary.previous > 0 ? money(summary.previous, summary.currency) : '—'}</div>
+              <div className="sub">{summary.previous > 0 ? 'same length of time' : 'no data'}</div>
             </div>
-            {data?.by !== 'none' && (
+            <div className="tile">
+              <div className="label">Average per day</div>
+              <div className="value">{money(summary.total / summary.days.length, summary.currency)}</div>
+              <div className="sub">over days with spend</div>
+            </div>
+            {summary.largest && (
               <div className="tile">
-                <div className="label">Largest</div>
-                <div className="value">{money(series.items[0].total, series.currency)}</div>
-                <div className="sub">{title(series.items[0])}</div>
+                <div className="label">Largest account</div>
+                <div className="value">{summary.largest.share}%</div>
+                <div className="sub">{summary.largest.name}</div>
               </div>
             )}
-          </div>
-          <section className="card" aria-label="Chart">
-            <CostChart bars={bars} stacked={!compare} currency={series.currency} label={compare ? 'Spend compared month by month' : `Spend per ${granularity}`} />
-            {legend.length > 0 && (
-              <ul className="legend-list" aria-label="Legend">
-                {legend.map((l) => (
-                  <li key={l.name}>
-                    <span className={`swatch ${l.tone}`} aria-hidden="true" />
-                    {l.name}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="muted">Cost data is a day behind. Amounts are billed cost in {series.currency}. The chart and table show the ten largest; the rest are added up as Other.</p>
-          </section>
-          <div className="card explorer-table">
-            <TableRegion label="Cost by period">
-              <thead>
-                <tr>
-                  <th scope="col">{categories.find(([id]) => id === data?.by)?.[1] === 'None' ? 'Cost' : categories.find(([id]) => id === data?.by)?.[1]}</th>
-                  {!compare && <th scope="col">Total</th>}
-                  {series.periods.map((p) => (
-                    <th scope="col" key={p}>
-                      {p}
-                    </th>
-                  ))}
-                  {compare && <th scope="col">Change</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {series.items.map((i, k) => (
-                  <tr key={i.other ? 'other' : i.key}>
-                    <th scope="row">
-                      {!compare && data?.by !== 'none' && <span className={`swatch ${tone(i, k)}`} aria-hidden="true" />}
-                      {title(i)}
-                    </th>
-                    {!compare && <td>{money(i.total)}</td>}
-                    {i.values.map((v, n) => (
-                      <td key={series.periods[n]}>{money(v)}</td>
-                    ))}
-                    {compare && <td>{change(i.values)}</td>}
-                  </tr>
-                ))}
-                {series.items.length > 1 && (
-                  <tr>
-                    <th scope="row">All</th>
-                    {!compare && <td>{money(series.total)}</td>}
-                    {series.totals.map((v, n) => (
-                      <td key={series.periods[n]}>{money(v)}</td>
-                    ))}
-                    {compare && <td>{change(series.totals)}</td>}
-                  </tr>
-                )}
-              </tbody>
-            </TableRegion>
           </div>
         </>
+      )}
+      {/* One place in the tree for the ranking, with or without a chart beside it, so the chosen tab survives loading. */}
+      <div className={summary ? 'split' : undefined}>
+        {summary && <SpendChart chart={chart} error={chartError} />}
+        <Breakdown tenantId={tenantId} from={from} to={to} account={account || undefined} />
+      </div>
+      {totals.length > 0 && (
+        <div className="card">
+          <TableRegion label="Spend by project, environment and provider">
+            <thead>
+              <tr>
+                <th scope="col">Project · Environment · Provider</th>
+                <th scope="col">Billed</th>
+                <th scope="col">Effective</th>
+              </tr>
+            </thead>
+            <tbody>
+              {totals.map((t) => (
+                <tr key={t.scope + t.currency}>
+                  <td>{t.scope}</td>
+                  <td>{money(t.billed, t.currency)}</td>
+                  <td>{money(t.effective, t.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableRegion>
+          <p className="muted" style={{ fontSize: '0.85em' }}>
+            Billed is what the invoice shows; effective spreads prepaid purchases over their term. Amounts are in the provider’s billing currency.
+          </p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** The chart and its legend. Each category's total is written beside its colour, so nothing is told by colour alone. */
+function SpendChart({ chart, error }: { chart: { series: CostSeries; by: SeriesBy; mode: Mode } | null; error: string | null }) {
+  const compare = chart?.mode === 'compare'
+  const heading = compare ? 'Months compared' : chart?.mode === 'monthly' ? 'Spend by month' : 'Spend by day'
+  const series = chart?.series
+  const title = (i: CostSeries['items'][number]) => {
+    if (i.other) return 'Other'
+    if (chart?.by === 'none') return 'Total cost'
+    if (chart?.by === 'provider') return providerName(i.key)
+    return i.name || i.key
+  }
+  const tone = (i: CostSeries['items'][number], n: number) => (i.other ? 'cother' : `c${n}`)
+  const bars: Bar[] = !series
+    ? []
+    : compare
+      ? series.items.map((i) => ({ label: title(i), parts: series.periods.map((p, n) => ({ name: p, tone: `c${n % 10}`, amount: Number(i.values[n]) })) }))
+      : series.periods.map((p, n) => ({ label: p, parts: series.items.map((i, k) => ({ name: title(i), tone: tone(i, k), amount: Number(i.values[n]) })) }))
+  const legend = !series
+    ? []
+    : compare
+      ? series.periods.map((p, n) => ({ name: p, tone: `c${n % 10}`, total: series.totals[n] }))
+      : chart?.by === 'none'
+        ? []
+        : series.items.map((i, k) => ({ name: title(i), tone: tone(i, k), total: i.total }))
+  return (
+    <section className="card" aria-label={heading}>
+      <h2>{heading}</h2>
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+      {series && <CostChart bars={bars} stacked={!compare} currency={series.currency} label={heading} />}
+      {series && legend.length > 0 && (
+        <ul className="legend-list" aria-label="Legend">
+          {legend.map((l) => (
+            <li key={l.name}>
+              <span className={`swatch ${l.tone}`} aria-hidden="true" />
+              {l.name} <span className="muted">{money(l.total, series.currency)}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   )

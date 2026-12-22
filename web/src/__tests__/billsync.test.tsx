@@ -165,13 +165,11 @@ describe('Connections screen', () => {
   })
 })
 
-const noSpend = { currency: 'USD', periods: [], items: [], totals: [], total: '0.00' }
-
 describe('empty Costs and Budgets', () => {
   const emptyRun = status({ state: 'empty', months: [month({ month: '2026-10', state: 'empty' })] })
 
   it('Costs says why the month has no costs and opens the bill sync status', async () => {
-    mockFetch({ [`/v1/tenants/${tenant}/costs/series`]: noSpend, [`/v1/tenants/${tenant}/bill-sync`]: { items: [emptyRun] } })
+    mockFetch({ [`/v1/tenants/${tenant}/costs/daily`]: { items: [] }, [`/v1/tenants/${tenant}/bill-sync`]: { items: [emptyRun] } })
     render(<CostsView tenantId={tenant} />)
     expect(await screen.findByRole('heading', { name: 'No costs found for October 2026' })).toBeTruthy()
     expect(await screen.findByText(/it had no costs/)).toBeTruthy()
@@ -182,7 +180,7 @@ describe('empty Costs and Budgets', () => {
 
   it('Costs explains a loaded month with nothing for this organisation', async () => {
     mockFetch({
-      [`/v1/tenants/${tenant}/costs/series`]: noSpend,
+      [`/v1/tenants/${tenant}/costs/daily`]: { items: [] },
       [`/v1/tenants/${tenant}/bill-sync`]: { items: [status({ months: [month({ month: '2026-10', state: 'loaded', lines: 9 })] })] },
     })
     render(<CostsView tenantId={tenant} />)
@@ -190,7 +188,7 @@ describe('empty Costs and Budgets', () => {
   })
 
   it('Costs still says the month is empty when the status cannot load', async () => {
-    mockFetch({ [`/v1/tenants/${tenant}/costs/series`]: noSpend })
+    mockFetch({ [`/v1/tenants/${tenant}/costs/daily`]: { items: [] } })
     render(<CostsView tenantId={tenant} />)
     expect(await screen.findByRole('heading', { name: 'No costs found for October 2026' })).toBeTruthy()
   })
@@ -233,7 +231,7 @@ describe('a payer status with no months never blanks a page', () => {
   })
 
   it.each(payloads)('Costs renders with months %s', async (_, s) => {
-    mockFetch({ [`/v1/tenants/${tenant}/costs/series`]: noSpend, [`/v1/tenants/${tenant}/bill-sync`]: { items: [s] } })
+    mockFetch({ [`/v1/tenants/${tenant}/costs/daily`]: { items: [] }, [`/v1/tenants/${tenant}/bill-sync`]: { items: [s] } })
     render(<CostsView tenantId={tenant} />)
     expect(await screen.findByRole('heading', { name: 'No costs found for October 2026' })).toBeTruthy()
     expect((await screen.findAllByText('No bill bucket is set up for this payer')).length).toBeGreaterThan(0)
@@ -261,7 +259,7 @@ describe('a status payload Keel cannot read stays inside its panel', () => {
   })
 
   it('Costs keeps its page', async () => {
-    mockFetch({ [`/v1/tenants/${tenant}/costs/series`]: noSpend, [`/v1/tenants/${tenant}/bill-sync`]: { items: [odd] } })
+    mockFetch({ [`/v1/tenants/${tenant}/costs/daily`]: { items: [] }, [`/v1/tenants/${tenant}/bill-sync`]: { items: [odd] } })
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     render(<CostsView tenantId={tenant} />)
     expect(await screen.findByText(fallback)).toBeTruthy()

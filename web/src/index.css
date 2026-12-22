@@ -531,7 +531,3 @@ dialog.confirm .notice.error { margin-top: var(--space-3); }
 .legend-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: 0.9em; }
 .legend-list li { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-.explorer-table { overflow-x: auto; overflow-wrap: normal; }
-.explorer-table th, .explorer-table td { white-space: nowrap; }
-.explorer-table tbody th { text-align: left; font-weight: 600; color: var(--text); font-size: 1em; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
-.explorer-table tbody th .swatch { display: inline-block; margin-right: var(--space-2); }

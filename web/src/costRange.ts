@@ -1,5 +1,3 @@
-import type { CostSeries } from './api'
-
 export type Mode = 'daily' | 'monthly' | 'compare'
 export type Range = { from: string; to: string }
 
@@ -22,9 +20,14 @@ export function apiRange(mode: Mode, r: Range): Range {
   return { from: `${r.from}-01`, to: `${month(y, m)}-01` }
 }
 
-/** The table as shown, as a CSV the browser saves. A name is quoted, and one that would start a formula is defused. */
-export function costsCsv(s: CostSeries, names: string[]): string {
-  const cell = (v: string) => `"${(/^[=+\-@]/.test(v) ? `'${v}` : v).replaceAll('"', '""')}"`
-  const rows = [['category', 'total', ...s.periods].map(cell), ...s.items.map((i, n) => [cell(names[n]), i.total, ...i.values])]
-  return `data:text/csv;charset=utf-8,${encodeURIComponent(rows.map((r) => r.join(',')).join('\n') + '\n')}`
+/** The same length of time just before the range, in the API's terms. */
+export function previousRange(mode: Mode, r: Range): Range {
+  const { from, to } = apiRange(mode, r)
+  const [fy, fm, fd] = from.split('-').map(Number)
+  if (mode === 'daily') {
+    const length = (Date.parse(to) - Date.parse(from)) / 86_400_000
+    return { from: day(new Date(Date.UTC(fy, fm - 1, fd - length))), to: from }
+  }
+  const [ty, tm] = to.split('-').map(Number)
+  return { from: `${month(fy, fm - 1 - ((ty - fy) * 12 + tm - fm))}-01`, to: from }
 }
