@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { TableRegion } from './TableRegion'
 import { finops, type BreakdownRow, type DailyCost } from './api'
 import { money } from './fmt'
+import { DailyBars } from './DailyBars'
 import { Breakdown } from './Breakdown'
 import { providerName } from './labels'
 import { NoCostsForMonth } from './BillSyncStatus'
@@ -15,7 +16,12 @@ export function CostsView({ tenantId }: { tenantId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [account, setAccount] = useState('')
   const [accounts, setAccounts] = useState<BreakdownRow[]>([])
+  const [before, setBefore] = useState<DailyCost[]>([])
   const from = `${month}-01`
+  const previousFrom = useMemo(() => {
+    const [y, m] = month.split('-').map(Number)
+    return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10)
+  }, [month])
   const to = useMemo(() => {
     const [y, m] = month.split('-').map(Number)
     return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10)
@@ -43,6 +49,33 @@ export function CostsView({ tenantId }: { tenantId: string }) {
       stale = true
     }
   }, [tenantId, from, to, account])
+
+  // The month before, only for the comparison figure.
+  useEffect(() => {
+    let stale = false
+    finops
+      .daily(tenantId, previousFrom, from, account)
+      .then((r) => !stale && setBefore(r))
+      .catch(() => !stale && setBefore([]))
+    return () => {
+      stale = true
+    }
+  }, [tenantId, previousFrom, from, account])
+
+  // The summary figures add amounts up, so they are shown only when the month is in a single currency.
+  const summary = useMemo(() => {
+    if (!rows?.length || new Set(rows.map((r) => r.currency)).size !== 1) return null
+    const currency = rows[0].currency
+    const byDay = new Map<string, number>()
+    for (const r of rows) byDay.set(r.day.slice(0, 10), (byDay.get(r.day.slice(0, 10)) ?? 0) + Number(r.billed))
+    const days = [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([day, amount]) => ({ day, amount }))
+    const total = days.reduce((a, d) => a + d.amount, 0)
+    const previous = before.filter((r) => r.currency === currency).reduce((a, r) => a + Number(r.billed), 0)
+    const ranked = accounts.filter((a) => Number(a.effective) > 0)
+    const all = ranked.reduce((a, r) => a + Number(r.effective), 0)
+    const largest = !account && ranked.length > 1 && all > 0 ? { name: ranked[0].name || ranked[0].key, share: Math.round((Number(ranked[0].effective) / all) * 100) } : null
+    return { currency, days, total, previous, largest }
+  }, [rows, before, accounts, account])
 
   const totals = useMemo(() => {
     const m = new Map<string, { scope: string; currency: string; billed: number; effective: number }>()
@@ -83,6 +116,46 @@ export function CostsView({ tenantId }: { tenantId: string }) {
       )}
       {rows && rows.length === 0 && !account && <NoCostsForMonth key={month} tenantId={tenantId} month={month} />}
       {rows && rows.length === 0 && account && <p className="muted">No spend for this account in this month.</p>}
+      {summary && (
+        <>
+          <div className="tiles" role="group" aria-label="Summary">
+            <div className="tile">
+              <div className="label">Spend this month</div>
+              <div className="value">{money(summary.total, summary.currency)}</div>
+              <div className="sub">
+                {summary.days.length} {summary.days.length === 1 ? 'day' : 'days'} with spend
+              </div>
+            </div>
+            <div className="tile">
+              <div className="label">Month before</div>
+              <div className="value">{summary.previous > 0 ? money(summary.previous, summary.currency) : '—'}</div>
+              <div className="sub">{summary.previous > 0 ? 'whole month' : 'no data'}</div>
+            </div>
+            <div className="tile">
+              <div className="label">Average per day</div>
+              <div className="value">{money(summary.total / summary.days.length, summary.currency)}</div>
+              <div className="sub">over days with spend</div>
+            </div>
+            {summary.largest && (
+              <div className="tile">
+                <div className="label">Largest account</div>
+                <div className="value">{summary.largest.share}%</div>
+                <div className="sub">{summary.largest.name}</div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+      {/* One place in the tree for the ranking, with or without a chart beside it, so the chosen tab survives loading. */}
+      <div className={summary ? 'split' : undefined}>
+        {summary && (
+          <section className="card" aria-label="Spend by day">
+            <h2>Spend by day</h2>
+            <DailyBars days={summary.days} currency={summary.currency} />
+          </section>
+        )}
+        <Breakdown tenantId={tenantId} from={from} to={to} account={account || undefined} />
+      </div>
       {totals.length > 0 && (
         <div className="card">
           <TableRegion label="Spend by project, environment and provider">
@@ -108,7 +181,6 @@ export function CostsView({ tenantId }: { tenantId: string }) {
           </p>
         </div>
       )}
-      <Breakdown tenantId={tenantId} from={from} to={to} account={account || undefined} />
     </section>
   )
 }
