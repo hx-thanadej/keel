@@ -189,7 +189,7 @@ func TestNoGitHubPersonalAccessTokenRemains(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allowed := map[string]bool{"docs/adr/0020-github-app-key-exception.md": true, "docs/runbooks/delivery.md": true, "cmd/keel-api/main.go": true, "cmd/keel-api/github_test.go": true}
+	allowed := map[string]bool{"docs/adr/0020-github-app-key-exception.md": true, "docs/runbooks/delivery.md": true, "cmd/keel-api/github.go": true, "cmd/keel-api/github_test.go": true}
 	scanned := 0
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
