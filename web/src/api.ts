@@ -213,6 +213,16 @@ export type BudgetStatus = {
 }
 /** `name` is set when ranking by account: the Cloud Account's name, absent when it is not registered. */
 export type BreakdownRow = { key: string; service: string; billed: string; effective: string; currency: string; name?: string }
+export type Granularity = 'day' | 'month'
+export type SeriesBy = 'none' | 'service' | 'resource' | 'account' | 'project' | 'environment' | 'provider'
+/** Spend per period and category, in the organisation's currency; every figure is summed exactly and rounded once. */
+export type CostSeries = {
+  currency: string
+  periods: string[]
+  items: { key: string; name?: string; other?: boolean; values: string[]; total: string }[]
+  totals: string[]
+  total: string
+}
 export type DailyCost = {
   day: string
   project_slug: string | null
@@ -304,6 +314,11 @@ export const finops = {
     if (q.project) p.set('project', q.project)
     if (q.environment) p.set('environment', q.environment)
     return list<BreakdownRow>(`/v1/tenants/${t}/costs/breakdown?${p}`)
+  },
+  series: (t: string, q: { from: string; to: string; granularity: Granularity; by: SeriesBy; account?: string }) => {
+    const p = new URLSearchParams({ from: q.from, to: q.to, granularity: q.granularity, by: q.by })
+    if (q.account) p.set('account', q.account)
+    return request<CostSeries>(`/v1/tenants/${t}/costs/series?${p}`)
   },
   daily: (t: string, from: string, to: string, account?: string) => list<DailyCost>(`/v1/tenants/${t}/costs/daily?from=${from}&to=${to}${account ? `&account=${encodeURIComponent(account)}` : ''}`),
   dailyCsvUrl: (t: string, from: string, to: string, account?: string) => `/v1/tenants/${t}/costs/daily?from=${from}&to=${to}${account ? `&account=${encodeURIComponent(account)}` : ''}&format=csv`,

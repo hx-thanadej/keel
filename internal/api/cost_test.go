@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -120,6 +121,29 @@ func TestCostUploadAndQuery(t *testing.T) {
 	mustStatus(t, st, 200, body)
 	if len(items(t, body)) != 0 {
 		t.Errorf("an unknown account: %v", items(t, body))
+	}
+	// The explorer series: every period listed, categories largest first, totals summed before rounding.
+	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/series?from=2026-09-01&to=2026-09-04&by=environment", nil)
+	mustStatus(t, st, 200, body)
+	if got := fmt.Sprint(body["periods"]); got != "[2026-09-01 2026-09-02 2026-09-03]" {
+		t.Errorf("periods %v", got)
+	}
+	series := items(t, body)
+	if len(series) != 2 || series[0]["name"] != "tat-crm · prod" || series[1]["name"] != "tat-crm · dev" {
+		t.Errorf("series %v", series)
+	}
+	if fmt.Sprint(series[0]["values"]) == "" || body["total"] == "" || body["currency"] != "USD" {
+		t.Errorf("series body %v", body)
+	}
+	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/series?from=2026-08-01&to=2026-10-01&granularity=month", nil)
+	mustStatus(t, st, 200, body)
+	all := items(t, body)
+	if fmt.Sprint(body["periods"]) != "[2026-08 2026-09]" || len(all) != 1 || all[0]["total"] != body["total"] || fmt.Sprint(all[0]["values"]) != "[0.00 "+body["total"].(string)+"]" {
+		t.Errorf("month series %v", body)
+	}
+	for _, bad := range []string{"granularity=week", "by=region", "from=2024-01-01&to=2026-01-01", "project=x"} {
+		st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/series?"+bad, nil)
+		mustStatus(t, st, 400, body)
 	}
 	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/breakdown?by=region", nil)
 	mustStatus(t, st, 400, body)

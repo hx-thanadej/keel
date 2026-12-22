@@ -69,7 +69,7 @@ function structure(): string[] {
 
 const pages: [string, string, RegExp][] = [
   ['budgets', 'tat', /crm-prod 2026/],
-  ['costs', 'tat', /Top services.*cvm/],
+  ['costs', 'tat', /Total cost.*153\.00 THB/],
   ['savings', 'tat', /ins-1/],
   ['findings', 'tat', /Finding f1/],
   ['security', 'tat', /patch next sprint/],

@@ -164,13 +164,13 @@ describe('finops screens', () => {
     expect(statusCalls).toEqual(expect.arrayContaining(['month', 'day', 'year']))
   })
 
-  it('costs tab offers a CSV of the tenant\'s own daily costs', async () => {
-    mockFetch({ ...routes([]), [`/v1/tenants/${tat}/costs/daily`]: { items: [{ day: '2026-09-01T00:00:00Z', project_slug: 'tat-crm', environment_name: 'prod', provider: 'tencent', currency: 'USD', billed: '35.20', effective: '6.20' }] } })
+  it('costs tab offers a CSV of the table it shows, for the tenant on screen', async () => {
+    const calls = mockFetch({ ...routes([]), [`/v1/tenants/${tat}/costs/series`]: { currency: 'USD', periods: ['2026-09-01'], items: [{ key: '', values: ['35.20'], total: '35.20' }], totals: ['35.20'], total: '35.20' } })
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Costs' }))
     const link = (await screen.findByRole('link', { name: 'Download CSV' })) as HTMLAnchorElement
-    expect(link.getAttribute('href')).toMatch(new RegExp(`^/v1/tenants/${tat}/costs/daily\\?from=\\d{4}-\\d{2}-01&to=.*&format=csv$`))
-    expect(await screen.findByText('tat-crm · prod · Tencent')).toBeTruthy()
+    expect(decodeURIComponent(link.getAttribute('href') ?? '')).toContain('"category","total","2026-09-01"\n"Total cost",35.20,35.20')
+    expect(calls.some((c) => c.startsWith(`/v1/tenants/${tat}/costs/series?`))).toBe(true)
   })
 
   it('findings tab shows rightsizing current → recommended with evidence', async () => {

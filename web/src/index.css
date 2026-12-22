@@ -22,6 +22,17 @@
   --gridline: #e2e8f0;
   --baseline: #cbd5e1;
   --hover: #f1f5f9;
+  --cat-0: #2563eb;
+  --cat-1: #d97706;
+  --cat-2: #059669;
+  --cat-3: #db2777;
+  --cat-4: #7c3aed;
+  --cat-5: #0891b2;
+  --cat-6: #ca8a04;
+  --cat-7: #dc2626;
+  --cat-8: #4f46e5;
+  --cat-9: #65a30d;
+  --cat-other: #64748b;
   /* Status: a marker colour for dots and borders, a text colour for words. The words always say the state too. */
   --good: #16a34a;
   --good-text: #146c36;
@@ -74,6 +85,17 @@
   --gridline: #222c47;
   --baseline: #33405f;
   --hover: #18223b;
+  --cat-0: #60a5fa;
+  --cat-1: #fbbf24;
+  --cat-2: #34d399;
+  --cat-3: #f472b6;
+  --cat-4: #a78bfa;
+  --cat-5: #22d3ee;
+  --cat-6: #fde047;
+  --cat-7: #fb7185;
+  --cat-8: #818cf8;
+  --cat-9: #a3e635;
+  --cat-other: #94a3b8;
   --good: #34d399;
   --good-text: #4ade80;
   --warning: #fbbf24;
@@ -106,6 +128,17 @@
     --gridline: #222c47;
     --baseline: #33405f;
     --hover: #18223b;
+    --cat-0: #60a5fa;
+    --cat-1: #fbbf24;
+    --cat-2: #34d399;
+    --cat-3: #f472b6;
+    --cat-4: #a78bfa;
+    --cat-5: #22d3ee;
+    --cat-6: #fde047;
+    --cat-7: #fb7185;
+    --cat-8: #818cf8;
+    --cat-9: #a3e635;
+    --cat-other: #94a3b8;
     --good: #34d399;
     --good-text: #4ade80;
     --warning: #fbbf24;
@@ -475,11 +508,30 @@ dialog.confirm .notice.error { margin-top: var(--space-3); }
 /* ---- Overview layout (Costs and other summary pages) ---- */
 .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-3); align-items: start; }
 .split > * { min-width: 0; }
-.days { display: block; width: 100%; height: auto; }
-.days rect { fill: var(--series-1); }
-.days line { stroke: var(--gridline); }
-.days text { fill: var(--muted); font-size: 11px; font-family: var(--font-figure); }
 @media (max-width: 900px) {
   .split { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---- Cost explorer: one colour per category, always beside its name in the legend and the table. ---- */
+.c0 { fill: var(--cat-0); background: var(--cat-0); }
+.c1 { fill: var(--cat-1); background: var(--cat-1); }
+.c2 { fill: var(--cat-2); background: var(--cat-2); }
+.c3 { fill: var(--cat-3); background: var(--cat-3); }
+.c4 { fill: var(--cat-4); background: var(--cat-4); }
+.c5 { fill: var(--cat-5); background: var(--cat-5); }
+.c6 { fill: var(--cat-6); background: var(--cat-6); }
+.c7 { fill: var(--cat-7); background: var(--cat-7); }
+.c8 { fill: var(--cat-8); background: var(--cat-8); }
+.c9 { fill: var(--cat-9); background: var(--cat-9); }
+.cother { fill: var(--cat-other); background: var(--cat-other); }
+.plot { display: block; width: 100%; height: auto; }
+.plot line { stroke: var(--gridline); }
+.plot text { fill: var(--muted); font-size: 11px; font-family: var(--font-figure); }
+.legend-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: 0.9em; }
+.legend-list li { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.explorer-table { overflow-x: auto; overflow-wrap: normal; }
+.explorer-table th, .explorer-table td { white-space: nowrap; }
+.explorer-table tbody th { text-align: left; font-weight: 600; color: var(--text); font-size: 1em; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.explorer-table tbody th .swatch { display: inline-block; margin-right: var(--space-2); }
