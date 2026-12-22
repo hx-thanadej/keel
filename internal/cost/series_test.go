@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hx-thanadej/keel/internal/cost"
 )
 
@@ -33,5 +35,37 @@ func TestSeriesTotalsAreSummedBeforeRoundingAndFoldTheTail(t *testing.T) {
 	}
 	if fmt.Sprint(got.Totals) != "[0.00 4.00 0.00]" {
 		t.Errorf("per day %v", got.Totals)
+	}
+}
+
+// A THB Tenant with no exchange rate yet: the spend cannot be converted, and the answer must say so.
+func TestSeriesAndBreakdownSayWhenSpendHasNoExchangeRate(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	month, err := cost.TencentCostExplorerLines("200045645249", start, []cost.CostExplorerRow{{Owner: "200046202634", Product: "CVM", Code: "c", Day: "2026-09-02", Cost: "5"}}, "USD")
+	must(t, err)
+	_, err = (&cost.Ingester{Store: w.s}).Load(ctx, cost.Load{Provider: "tencent", BillingAccountID: "200045645249", BillingPeriod: start, Source: "t", Lines: month.Lines})
+	must(t, err)
+	q, f := cost.Queries{Store: w.s}, cost.DailyFilter{From: start, To: start.AddDate(0, 0, 3)}
+
+	s, err := q.Series(ctx, w.tat, f, false, "service")
+	must(t, err)
+	if s.MissingFX {
+		t.Error("USD spend for a USD Tenant needs no rate")
+	}
+	must(t, w.s.InTenant(ctx, w.tat, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE tenants SET currency = 'THB' WHERE id = $1`, w.tat)
+		return err
+	}))
+	s, err = q.Series(ctx, w.tat, f, false, "service")
+	must(t, err)
+	if !s.MissingFX {
+		t.Errorf("series: missing_fx false, total %s", s.Total)
+	}
+	rows, err := q.Breakdown(ctx, w.tat, f, "service", 10)
+	must(t, err)
+	if len(rows) != 1 || !rows[0].MissingFX {
+		t.Errorf("breakdown: %+v", rows)
 	}
 }

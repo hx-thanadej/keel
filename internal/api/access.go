@@ -40,6 +40,28 @@ func (d AccessDeps) allow(r *http.Request, p auth.Principal, action, tenant stri
 }
 
 func mountAccess(mux Mux, a auth.Authenticator, d AccessDeps) {
+	mux.Handle("POST /v1/tenants/{tenant}/sessions/revoke", authed(a, []string{"tenant"}, func(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+		tenant := r.PathValue("tenant")
+		if err := d.allow(r, p, "session.revoke", tenant); err != nil {
+			return err
+		}
+		var in struct {
+			Email  string `json:"email"`
+			Reason string `json:"reason"`
+		}
+		if err := decode(r, &in); err != nil {
+			return err
+		}
+		n, err := d.Service.EndSessions(r.Context(), tenant, in.Email, in.Reason, actor(p))
+		if errors.Is(err, access.ErrInvalid) {
+			return errors.Join(catalog.ErrInvalid, err)
+		}
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, map[string]int{"ended": n})
+		return nil
+	}))
 	mux.Handle("GET /v1/tenants/{tenant}/access/templates", authed(a, []string{"tenant"}, func(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 		if err := d.allow(r, p, "access.read", r.PathValue("tenant")); err != nil {
 			return err

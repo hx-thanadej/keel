@@ -221,8 +221,61 @@ export function AccessView({ tenantId }: { tenantId: string }) {
       {teams.length > 0 && envs.length > 0 && templates.length > 0 && (
         <RoleForm teams={teams} envs={envs} templates={templates} onSubmit={(b) => act(() => accessApi.requestRole(tenantId, b))} />
       )}
+      <h2>Sign someone out</h2>
+      <EndSessionsForm onSubmit={(b) => accessApi.endSessions(tenantId, b)} />
       {dialog}
     </section>
+  )
+}
+
+/** For someone who left or whose account is compromised: a session otherwise keeps its roles until it expires. */
+function EndSessionsForm({ onSubmit }: { onSubmit: (b: { email: string; reason: string }) => Promise<{ ended: number }> }) {
+  const [email, setEmail] = useState('')
+  const [reason, setReason] = useState('')
+  const [sent, setSent] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const errors = useFieldErrors()
+  const problem = {
+    email: email.includes('@') ? null : 'Enter their email address.',
+    reason: reason.trim().length < REASON_MIN ? `Say why, in at least ${REASON_MIN} characters. It is recorded in Activity.` : null,
+  }
+  return (
+    <form
+      className="card form"
+      noValidate
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setSent(null)
+        setFailed(null)
+        if (!errors.attempt(problem, e)) return
+        try {
+          const { ended } = await onSubmit({ email: email.trim(), reason: reason.trim() })
+          setSent(ended === 0 ? `${email.trim()} was not signed in.` : `Signed ${email.trim()} out (${number(ended)} session${ended === 1 ? '' : 's'}).`)
+          setEmail('')
+          setReason('')
+        } catch (err) {
+          setFailed(message(err))
+        }
+      }}
+    >
+      <Field label="Their email" help="Ends every session they have here. To stop them signing in again, remove them in your identity provider." error={errors.shows('email') ? problem.email : null}>
+        {(p) => <input {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => errors.leave('email')} required />}
+      </Field>
+      <Field label="Why sign them out" error={errors.shows('reason') ? problem.reason : null}>
+        {(p) => <input {...p} value={reason} onChange={(e) => setReason(e.target.value)} onBlur={() => errors.leave('reason')} required />}
+      </Field>
+      {failed && (
+        <p className="notice error" role="alert">
+          {failed}
+        </p>
+      )}
+      <p role="status" className={sent ? 'notice ok' : undefined}>
+        {sent}
+      </p>
+      <button className="primary" type="submit">
+        Sign out everywhere
+      </button>
+    </form>
   )
 }
 

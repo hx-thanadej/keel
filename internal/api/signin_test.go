@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hx-thanadej/keel/internal/access"
 	"github.com/hx-thanadej/keel/internal/api"
 	"github.com/hx-thanadej/keel/internal/authz"
 	"github.com/hx-thanadej/keel/internal/catalog"
@@ -63,7 +64,11 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mux.Handle("/", api.NewRouter(api.Info{Version: "test"}, api.Deps{Auth: sessions, Sessions: sessions, Catalog: catalog.New(s, az)}))
+	acc, err := access.New(s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux.Handle("/", api.NewRouter(api.Info{Version: "test"}, api.Deps{Auth: sessions, Sessions: sessions, Catalog: catalog.New(s, az), Access: &api.AccessDeps{Authz: az, Service: acc}}))
 	return w
 }
 
@@ -297,5 +302,34 @@ func TestCrossOriginWritesBlocked(t *testing.T) {
 	st, _ := call(t, c, "POST", w.keel+"/v1/tenants", map[string]any{"slug": "csrf", "name": "x"}, "Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site")
 	if st != 403 {
 		t.Fatalf("cross-site POST with session cookie: %d, want 403", st)
+	}
+}
+
+func TestAdminEndsAllOfAUsersSessions(t *testing.T) {
+	w := newWorld(t)
+	w.homeIdP.LoginAs(map[string]any{"sub": "a1", "email": "admin@harmonyx.co", "email_verified": true, "groups": []string{"keel-admins"}})
+	admin := browser(t)
+	w.login(admin, "harmonyx")
+	// The person to cut off is signed in twice: two machines.
+	w.homeIdP.LoginAs(map[string]any{"sub": "b1", "email": "gone@harmonyx.co", "email_verified": true, "groups": []string{"keel-admins"}})
+	laptop, phone := browser(t), browser(t)
+	w.login(laptop, "harmonyx")
+	w.login(phone, "harmonyx")
+
+	url := w.keel + "/v1/tenants/" + w.home + "/sessions/revoke"
+	if st, _ := call(t, admin, "POST", url, map[string]any{"email": "Gone@HarmonyX.co"}, "Origin", w.keel); st != 400 {
+		t.Errorf("without a reason: %d, want 400", st)
+	}
+	st, out := call(t, admin, "POST", url, map[string]any{"email": "Gone@HarmonyX.co", "reason": "left the company today"}, "Origin", w.keel)
+	if st != 200 || out["ended"] != float64(2) {
+		t.Fatalf("revoke: %d %v", st, out)
+	}
+	for _, c := range []*http.Client{laptop, phone} {
+		if st, _ := call(t, c, "GET", w.keel+"/auth/me", nil); st != 401 {
+			t.Errorf("ended session still works: %d", st)
+		}
+	}
+	if st, _ := call(t, admin, "GET", w.keel+"/auth/me", nil); st != 200 {
+		t.Errorf("the admin's own session ended too: %d", st)
 	}
 }

@@ -264,6 +264,12 @@ function SpendChart({ chart, error }: { chart: { series: CostSeries; by: SeriesB
           {error}
         </p>
       )}
+      {series?.missing_fx && (
+        <p className="status serious" role="status">
+          <span className="dot" aria-hidden />
+          Some spend has no exchange rate yet and is not in these figures.
+        </p>
+      )}
       {series && <CostChart bars={bars} stacked={!compare} currency={series.currency} label={heading} />}
       {series && legend.length > 0 && (
         <ul className="legend-list" aria-label="Legend">

@@ -219,6 +219,7 @@ export const deniedActions: Record<string, string> = {
   'access.revoke_grant': 'revoke an access grant',
   'attestation.submit': 'submit an attestation',
   'breakglass.manage': 'manage break-glass accounts',
+  'session.revoke': 'sign other people out',
   'budget.archive': 'archive a budget',
   'budget.create': 'create a budget',
   'budget.update': 'update a budget',

@@ -2,8 +2,11 @@ package budget_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -223,5 +226,42 @@ func TestMissingFXFlagged(t *testing.T) {
 	must(t, err)
 	if !st.MissingFX || st.Actual != "0.00" {
 		t.Fatalf("missing fx %v actual %s", st.MissingFX, st.Actual)
+	}
+}
+
+// A chat that is down when the threshold is crossed must still hear about it.
+func TestFailedAlertMessageIsSentAgain(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	var up atomic.Bool
+	var got atomic.Int32
+	hook := httptest.NewTLSServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		if !up.Load() {
+			rw.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		got.Add(1)
+	}))
+	defer hook.Close()
+	svc := budget.Service{Store: w.s}
+	_, err := svc.Create(ctx, w.tat, budget.Budget{ProjectID: w.project, EnvironmentID: &w.prod, Name: "tight", Year: 2026, Amount: "36500",
+		WebhookURL: &hook.URL, Thresholds: []budget.Threshold{{Pct: 10, Basis: "actual"}}})
+	must(t, err)
+	ev := budget.Evaluator{Service: svc, HTTP: hook.Client(), Now: func() time.Time { return time.Date(2026, 9, 2, 12, 0, 0, 0, time.UTC) }}
+	alerts, err := ev.EvaluateAll(ctx)
+	must(t, err)
+	if len(alerts) != 1 || got.Load() != 0 {
+		t.Fatalf("while down: alerts %d, delivered %d", len(alerts), got.Load())
+	}
+	up.Store(true)
+	for range 2 { // the second run must not send it twice
+		again, err := ev.EvaluateAll(ctx)
+		must(t, err)
+		if len(again) != 0 {
+			t.Fatalf("raised again: %+v", again)
+		}
+	}
+	if got.Load() != 1 {
+		t.Fatalf("delivered %d times, want once", got.Load())
 	}
 }

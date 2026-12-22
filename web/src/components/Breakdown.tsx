@@ -39,6 +39,12 @@ export function Breakdown({ tenantId, from, to, project, environment, account }:
       </div>
       {error && <p className="notice error" role="alert">{error}</p>}
       {rows && rows.length === 0 && <p className="muted">No spend in this window.</p>}
+      {rows?.some((r) => r.missing_fx) && (
+        <p className="status serious" role="status">
+          <span className="dot" aria-hidden />
+          Some spend has no exchange rate yet and is not in this ranking.
+        </p>
+      )}
       <ol className="rank">
         {rows?.map((r) => (
           <li key={r.key}>

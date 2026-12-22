@@ -212,12 +212,14 @@ export type BudgetStatus = {
   series: { start: string; budget: string; actual: string }[] | null
 }
 /** `name` is set when ranking by account: the Cloud Account's name, absent when it is not registered. */
-export type BreakdownRow = { key: string; service: string; billed: string; effective: string; currency: string; name?: string }
+export type BreakdownRow = { key: string; service: string; billed: string; effective: string; currency: string; name?: string; missing_fx?: boolean }
 export type Granularity = 'day' | 'month'
 export type SeriesBy = 'none' | 'service' | 'subproduct' | 'region' | 'resource' | 'account' | 'project' | 'environment' | 'provider'
 /** Spend per period and category, in the organisation's currency; every figure is summed exactly and rounded once. */
 export type CostSeries = {
   currency: string
+  /** Some spend had no exchange rate and is not in the figures. */
+  missing_fx?: boolean
   periods: string[]
   items: { key: string; name?: string; other?: boolean; values: string[]; total: string }[]
   totals: string[]
@@ -415,6 +417,7 @@ export const accessApi = {
   requestRole: (t: string, b: { environment_id: string; team_id: string; template: string }) => post<AccessRole>(`/v1/tenants/${t}/access/roles`, b),
   decideRole: (t: string, id: string, approve: boolean) => post<AccessRole>(`/v1/tenants/${t}/access/roles/${id}/decide`, { approve }),
   grants: (t: string) => list<AccessGrant>(`/v1/tenants/${t}/access/grants`),
+  endSessions: (t: string, b: { email: string; reason: string }) => post<{ ended: number }>(`/v1/tenants/${t}/sessions/revoke`, b),
   requestGrant: (t: string, b: { role_id: string; hours: number; reason: string }) => post<AccessGrant>(`/v1/tenants/${t}/access/grants`, b),
   approve: (t: string, id: string) => post<AccessGrant>(`/v1/tenants/${t}/access/grants/${id}/approve`, {}),
   reject: (t: string, id: string, reason: string) => post<AccessGrant>(`/v1/tenants/${t}/access/grants/${id}/reject`, { reason }),

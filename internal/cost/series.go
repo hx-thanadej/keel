@@ -30,11 +30,12 @@ var SeriesBy = map[string]struct{ key, name string }{
 // Series is billed spend per period and category, in the Tenant's currency, as a cost explorer shows it. Every
 // figure is summed exactly and rounded once, so a total matches the provider's own and not the sum of rounded cells.
 type Series struct {
-	Currency string       `json:"currency"`
-	Periods  []string     `json:"periods"` // YYYY-MM-DD, or YYYY-MM for months, oldest first, gaps included
-	Items    []SeriesItem `json:"items"`   // largest first; "Other" last
-	Totals   []string     `json:"totals"`  // per period, all categories
-	Total    string       `json:"total"`
+	MissingFX bool         `json:"missing_fx"` // some spend had no exchange rate and is not in the figures
+	Currency  string       `json:"currency"`
+	Periods   []string     `json:"periods"` // YYYY-MM-DD, or YYYY-MM for months, oldest first, gaps included
+	Items     []SeriesItem `json:"items"`   // largest first; "Other" last
+	Totals    []string     `json:"totals"`  // per period, all categories
+	Total     string       `json:"total"`
 }
 
 // SeriesItem is one category's spend.
@@ -118,6 +119,9 @@ func (q Queries) Series(ctx context.Context, tenantID string, f DailyFilter, byM
 				return err
 			}
 			i, inRange := at[period]
+			if amount == nil && inRange {
+				out.MissingFX = true
+			}
 			if amount == nil || !inRange {
 				continue
 			}

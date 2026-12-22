@@ -185,6 +185,7 @@ func TestCrossTenantIsolationEveryRoute(t *testing.T) {
 		"POST /v1/tenants/{tenant}/access/roles":                                             {"environment_id": env, "team_id": team, "template": "read-only"},
 		"POST /v1/tenants/{tenant}/access/roles/{role}/decide":                               {"approve": true},
 		"POST /v1/tenants/{tenant}/promotions/{promotion}/failed":                            {"reason": "pwn"},
+		"POST /v1/tenants/{tenant}/sessions/revoke":                                          {"email": "victim@example.com", "reason": "pwn the victim"},
 		"POST /v1/tenants/{tenant}/access/grants":                                            {"role_id": "set below", "hours": 1, "reason": "pwn the victim"},
 		"POST /v1/tenants/{tenant}/access/grants/{grant}/approve":                            {},
 		"POST /v1/tenants/{tenant}/access/grants/{grant}/reject":                             {"reason": "pwn"},

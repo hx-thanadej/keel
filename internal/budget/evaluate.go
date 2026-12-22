@@ -66,6 +66,11 @@ func (e Evaluator) EvaluateAll(ctx context.Context) ([]Alert, error) {
 					return err
 				}
 				out = append(out, alerts...)
+				if b.WebhookURL != nil {
+					if err := e.deliver(ctx, b, st.Final); err != nil {
+						return err
+					}
+				}
 				return nil
 			}(); err != nil {
 				errs = append(errs, fmt.Errorf("budget %s: %w", b.ID, err))
@@ -114,17 +119,67 @@ func (e Evaluator) raise(ctx context.Context, b Budget, st Status) ([]Alert, err
 		}
 		if inserted {
 			out = append(out, a)
-			if b.WebhookURL != nil {
-				e.notify(ctx, *b.WebhookURL, a)
-			}
 		}
 	}
 	return out, nil
 }
 
-// notify posts the alert as JSON. Best effort: failures are logged, the alert
-// itself is already recorded.
-func (e Evaluator) notify(ctx context.Context, url string, a Alert) {
+// retryFor bounds how long an undelivered alert is retried: after that it is old news.
+const retryFor = "7 days"
+
+// deliver posts the Budget's undelivered alerts to its webhook. Each is claimed before it is sent, so two replicas
+// never both post one, and released again if the post fails, to be retried on the next run.
+func (e Evaluator) deliver(ctx context.Context, b Budget, final bool) error {
+	var pending []Alert
+	var ids []string
+	if err := e.Service.Store.InTenant(ctx, b.TenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id::text, to_char(month, 'YYYY-MM'), pct::float8, basis, value::text, budget_amount::text FROM budget_alerts
+			WHERE budget_id = $1 AND notified_at IS NULL AND crossed_at > now() - $2::interval ORDER BY crossed_at`, b.ID, retryFor)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var p float64
+			a := Alert{TenantID: b.TenantID, BudgetID: b.ID, Name: b.Name, Currency: b.Currency, Final: final}
+			if err := rows.Scan(&id, &a.Month, &p, &a.Basis, &a.Value, &a.Budget); err != nil {
+				return err
+			}
+			a.Pct = pct(p)
+			ids, pending = append(ids, id), append(pending, a)
+		}
+		return rows.Err()
+	}); err != nil {
+		return err
+	}
+	for i, a := range pending {
+		claimed := false
+		if err := e.Service.Store.InTenant(ctx, b.TenantID, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `UPDATE budget_alerts SET notified_at = now() WHERE id = $1 AND notified_at IS NULL`, ids[i])
+			claimed = tag.RowsAffected() == 1
+			return err
+		}); err != nil {
+			return err
+		}
+		if !claimed {
+			continue
+		}
+		if err := e.notify(ctx, *b.WebhookURL, a); err != nil {
+			slog.Error("budget webhook failed; will retry", "budget", a.BudgetID, "err", err)
+			if err := e.Service.Store.InTenant(ctx, b.TenantID, func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, `UPDATE budget_alerts SET notified_at = NULL WHERE id = $1`, ids[i])
+				return err
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// notify posts the alert as JSON.
+func (e Evaluator) notify(ctx context.Context, url string, a Alert) error {
 	c := e.HTTP
 	if c == nil {
 		c = &http.Client{Timeout: 10 * time.Second}
@@ -135,17 +190,16 @@ func (e Evaluator) notify(ctx context.Context, url string, a Alert) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		slog.Error("budget webhook", "err", err)
-		return
+		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := c.Do(req)
 	if err != nil {
-		slog.Error("budget webhook failed", "budget", a.BudgetID, "err", err)
-		return
+		return err
 	}
 	_ = res.Body.Close()
 	if res.StatusCode >= 300 {
-		slog.Error("budget webhook rejected", "budget", a.BudgetID, "status", res.StatusCode)
+		return fmt.Errorf("webhook answered %d", res.StatusCode)
 	}
+	return nil
 }

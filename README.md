@@ -69,17 +69,17 @@ Requires Go ≥ 1.26 (auto-downloaded via `GOTOOLCHAIN`), Node 22, pnpm 10, Dock
 
 ```bash
 make dev    # API on :8080 + portal on :5173
-make test   # go test -race
+make test   # go test -race and the portal tests; needs the database below
 make lint   # go vet, gofmt, oxlint
-docker compose up -d postgres   # local Postgres 18
-export KEEL_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres
-make test   # now also runs the tenant-isolation (RLS) tests; they skip without the URL
+docker compose up -d postgres   # local Postgres 18, make test's default
+make test KEEL_TEST_DATABASE_URL=postgres://...   # or another disposable server
 ```
 
 Database tests create a throwaway database per test, migrate it as
 `keel_owner`, and query as `keel_app` (no BYPASSRLS), so row-level security is
-exercised for real. CI sets `KEEL_REQUIRE_DB=1`, which turns a skip into a
-failure.
+exercised for real. A bare `go test ./...` skips them without
+`KEEL_TEST_DATABASE_URL`; `make test` and CI set `KEEL_REQUIRE_DB=1`, which
+fails instead.
 
 The portal shows plain words, never internal names. Every Activity type, Finding
 kind and policy the Go code emits needs a label in `web/src/labels.ts` or
