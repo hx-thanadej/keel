@@ -5,6 +5,7 @@ import { money } from './fmt'
 import { CostChart, type Bar } from './CostChart'
 import { RangePicker } from './RangePicker'
 import { apiRange, previousRange, rangeFor, type Mode } from './costRange'
+import { useHasResources } from './useHasResources'
 import { Breakdown } from './Breakdown'
 import { providerName } from './labels'
 import { NoCostsForMonth } from './BillSyncStatus'
@@ -17,6 +18,8 @@ const modes: [Mode, string][] = [
 const categories: [SeriesBy, string][] = [
   ['none', 'None'],
   ['service', 'Product'],
+  ['subproduct', 'Subproduct'],
+  ['region', 'Region'],
   ['account', 'Account'],
   ['project', 'Project'],
   ['environment', 'Environment'],
@@ -40,6 +43,7 @@ export function CostsView({ tenantId }: { tenantId: string }) {
   const granularity: Granularity = mode === 'daily' ? 'day' : 'month'
   const { from, to } = apiRange(mode, range)
   const previousFrom = previousRange(mode, range).from
+  const hasResources = useHasResources(tenantId, { from, to, account })
   const pickMode = (next: Mode) => {
     setMode(next)
     setRange(rangeFor(next, today))
@@ -134,7 +138,7 @@ export function CostsView({ tenantId }: { tenantId: string }) {
         <label>
           Categorize by{' '}
           <select value={by} onChange={(e) => setBy(e.target.value as SeriesBy)}>
-            {categories.map(([id, name]) => (
+            {categories.filter(([id]) => id !== 'resource' || hasResources || by === 'resource').map(([id, name]) => (
               <option key={id} value={id}>
                 {name}
               </option>

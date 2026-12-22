@@ -8,14 +8,16 @@ import (
 	"time"
 )
 
-// CostExplorerRow is one day's cost of one product for one using account, as
+// CostExplorerRow is one day's cost of one subproduct in one region for one using account, as
 // DescribeCustomerOwnCostExplorerSummary returns it.
 type CostExplorerRow struct {
 	Owner   string // the using account's UIN
 	Product string // the product's name, e.g. "Cloud Virtual Machine(CVM)"
 	Code    string // the product's code, e.g. "p_cvm"
-	Day     string // YYYY-MM-DD, Tencent's UTC+8 calendar day
-	Cost    string // discounted cost, a decimal in the payer's currency
+	// The product's part and where it ran, e.g. "SSD cloud block storage" in region 23, "Asia Pacific (Bangkok)".
+	Subproduct, SubproductCode, Region, RegionName string
+	Day                                            string // YYYY-MM-DD, Tencent's UTC+8 calendar day
+	Cost                                           string // discounted cost, a decimal in the payer's currency
 }
 
 // TencentCostExplorerLines maps a month of Cost Explorer rows to FOCUS lines, one per day, product and using
@@ -59,22 +61,22 @@ func TencentCostExplorerLines(billingAccount string, month time.Time, rows []Cos
 			BillingPeriodStart: start, BillingPeriodEnd: start.AddDate(0, 1, 0),
 			ChargePeriodStart: day, ChargePeriodEnd: day.AddDate(0, 0, 1),
 			ChargeCategory: "Usage", ChargeFrequency: "Usage-Based",
-			ServiceName: costExplorerService(r.Product),
-			BilledCost:  r.Cost, BillingCurrency: string(currency),
-			Tags: map[string]string{}, Vendor: map[string]string{"x_OwnerAccountID": r.Owner, "x_ProductCode": r.Code, "x_Source": "cost_explorer"},
+			ServiceName: costExplorerService(r.Product), ServiceSubcat: r.Subproduct, RegionID: r.Region,
+			BilledCost: r.Cost, BillingCurrency: string(currency),
+			Tags: map[string]string{}, Vendor: map[string]string{"x_OwnerAccountID": r.Owner, "x_ProductCode": r.Code, "x_SubProductCode": r.SubproductCode, "x_RegionName": r.RegionName, "x_Source": "cost_explorer"},
 		})
 	}
 	slices.SortFunc(out, func(a, b Line) int {
-		return strings.Compare(a.SubAccountID+a.ServiceName+a.ChargePeriodStart.Format(time.DateOnly), b.SubAccountID+b.ServiceName+b.ChargePeriodStart.Format(time.DateOnly))
+		return strings.Compare(a.SubAccountID+a.ServiceName+a.ServiceSubcat+a.RegionID+a.ChargePeriodStart.Format(time.DateOnly), b.SubAccountID+b.ServiceName+b.ServiceSubcat+b.RegionID+b.ChargePeriodStart.Format(time.DateOnly))
 	})
 	if len(out) == 0 {
 		return BillMonth{}, nil
 	}
 	return BillMonth{Lines: out, Assumptions: []string{
-		"Cost Explorer (DescribeCustomerOwnCostExplorerSummary), discounted cost (totalCost), by day, product and using account",
+		"Cost Explorer (DescribeCustomerOwnCostExplorerSummary), discounted cost (totalCost), by day, subproduct, region and using account",
 		"currency " + string(currency) + " from KEEL_TENCENT_BILL_CURRENCY",
 		"each day is Tencent's UTC+8 calendar day, stored under that date",
-		"no resource, region or discount detail: the view has none",
+		"no resource or discount detail: the view has none",
 	}}, nil
 }
 

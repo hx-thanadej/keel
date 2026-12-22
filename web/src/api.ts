@@ -214,7 +214,7 @@ export type BudgetStatus = {
 /** `name` is set when ranking by account: the Cloud Account's name, absent when it is not registered. */
 export type BreakdownRow = { key: string; service: string; billed: string; effective: string; currency: string; name?: string }
 export type Granularity = 'day' | 'month'
-export type SeriesBy = 'none' | 'service' | 'resource' | 'account' | 'project' | 'environment' | 'provider'
+export type SeriesBy = 'none' | 'service' | 'subproduct' | 'region' | 'resource' | 'account' | 'project' | 'environment' | 'provider'
 /** Spend per period and category, in the organisation's currency; every figure is summed exactly and rounded once. */
 export type CostSeries = {
   currency: string
@@ -308,7 +308,7 @@ export const finops = {
     send<Budget>(`/v1/tenants/${t}/budgets`, 'POST', b),
   status: (t: string, b: string, period: Period, date: string) =>
     request<BudgetStatus>(`/v1/tenants/${t}/budgets/${b}/status?period=${period}&date=${date}`),
-  breakdown: (t: string, q: { from: string; to: string; by: 'service' | 'resource' | 'account'; project?: string; environment?: string; account?: string; limit?: number }) => {
+  breakdown: (t: string, q: { from: string; to: string; by: 'service' | 'subproduct' | 'region' | 'resource' | 'account'; project?: string; environment?: string; account?: string; limit?: number }) => {
     const p = new URLSearchParams({ from: q.from, to: q.to, by: q.by, limit: String(q.limit ?? 10) })
     if (q.account) p.set('account', q.account)
     if (q.project) p.set('project', q.project)

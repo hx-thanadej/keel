@@ -18,6 +18,8 @@ const SeriesTop = 10
 var SeriesBy = map[string]struct{ key, name string }{
 	"none":        {"''", "''"},
 	"service":     {"f.service_name", "''"},
+	"subproduct":  {"coalesce(nullif(f.service_subcategory, ''), '(not reported)')", "''"},
+	"region":      {"coalesce(nullif(f.region_id, ''), '(not reported)')", "coalesce(f.vendor->>'x_RegionName', '')"},
 	"resource":    {"coalesce(nullif(f.resource_id, ''), '(no resource id)')", "''"},
 	"account":     {"f.sub_account_id", "coalesce(a.name, '')"},
 	"project":     {"coalesce(f.project_id::text, '')", "coalesce(p.slug, 'Unallocated')"},

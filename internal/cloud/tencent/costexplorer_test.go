@@ -23,18 +23,21 @@ func (readOnlyCreds) GetCredential() (common.CredentialIface, error) {
 }
 
 type ceCall struct {
-	Action, Dimension, Period, Start, End, Business string
-	Page                                            int
+	Action, Dimension, Period, Start, End, Business, Sub, Region string
+	Page                                                         int
 }
 
 // fakeCostExplorer is a stand-in for the partner service's DescribeCustomerOwnCostExplorerSummary. Like the real one
-// it filters by product but ignores a filter by using account. Account A ran two products over three days, B one.
+// it filters by product, subproduct and region, but ignores a filter by using account. It calls a subproduct
+// "Product" and a product "Business". Account A ran a VM in Bangkok (23) and logs in Singapore (9); B a VM in Bangkok.
 type fakeCostExplorer struct {
 	mu    sync.Mutex
 	calls []ceCall
 	// dropDay hides one day of A's CVM from the by-product calls, so they no longer add up to A's total.
 	dropDay bool
-	failure string
+	// ignoreProductFilter answers a product's subproducts with every subproduct, as if the filter were dropped.
+	ignoreProductFilter bool
+	failure             string
 }
 
 type ceItem struct{ Period, Cost string }
@@ -48,13 +51,17 @@ func (f *fakeCostExplorer) serve(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Dimension, PeriodType, StartTime, EndTime string
 		Page                                      int
-		Filter                                    struct{ BusinessIn []string }
+		Filter                                    struct{ BusinessIn, ProductIn, RegionIn []string }
 	}
 	_ = json.Unmarshal(body, &in)
 	c := ceCall{Action: r.Header.Get("X-TC-Action"), Dimension: in.Dimension, Period: in.PeriodType, Start: in.StartTime, End: in.EndTime, Page: in.Page}
-	if len(in.Filter.BusinessIn) == 1 {
-		c.Business = in.Filter.BusinessIn[0]
+	one := func(v []string) string {
+		if len(v) == 1 {
+			return v[0]
+		}
+		return ""
 	}
+	c.Business, c.Sub, c.Region = one(in.Filter.BusinessIn), one(in.Filter.ProductIn), one(in.Filter.RegionIn)
 	f.mu.Lock()
 	f.calls = append(f.calls, c)
 	f.mu.Unlock()
@@ -69,14 +76,24 @@ func (f *fakeCostExplorer) serve(w http.ResponseWriter, r *http.Request) {
 	if f.dropDay {
 		cvmA = cvmA[:1]
 	}
+	vm := ceRow{Name: "Standard CVM", Code: "sp_cvm", SumCost: "7"}
+	logs := ceRow{Name: "Log storage", Code: "sp_cls", SumCost: "0.5"}
 	switch {
 	case in.Dimension == "OwnerUin" && in.PeriodType == "month":
 		reply([]ceRow{{Name: "A (200046202787)", Code: "200046202787", SumCost: "4.5"}, {Name: "B (200048351622)", Code: "200048351622", SumCost: "3"}})
-	case in.Dimension == "Business" && in.PeriodType == "month":
+	case in.Dimension == "Business":
 		reply([]ceRow{{Name: "Cloud Virtual Machine(CVM)", Code: "p_cvm", SumCost: "7"}, {Name: "cloud log service", Code: "p_cls", SumCost: "0.5"}})
-	case in.Dimension == "OwnerUin" && in.PeriodType == "day" && c.Business == "p_cvm":
+	case in.Dimension == "Region":
+		reply([]ceRow{{Name: "Asia Pacific (Bangkok)", Code: "23", SumCost: "7"}, {Name: "Southeast Asia (Singapore)", Code: "9", SumCost: "0.5"}})
+	case in.Dimension == "Product" && f.ignoreProductFilter:
+		reply([]ceRow{vm, logs})
+	case in.Dimension == "Product" && (c.Business == "p_cvm" || c.Region == "23"):
+		reply([]ceRow{vm})
+	case in.Dimension == "Product" && (c.Business == "p_cls" || c.Region == "9"):
+		reply([]ceRow{logs})
+	case in.Dimension == "OwnerUin" && c.Sub == "sp_cvm" && c.Region == "23":
 		reply([]ceRow{{Name: "A", Code: "200046202787", ItemDetail: cvmA}, {Name: "B", Code: "200048351622", ItemDetail: []ceItem{{"2026-09-01", "3"}}}})
-	case in.Dimension == "OwnerUin" && in.PeriodType == "day" && c.Business == "p_cls":
+	case in.Dimension == "OwnerUin" && c.Sub == "sp_cls" && c.Region == "9":
 		reply([]ceRow{{Name: "A", Code: "200046202787", ItemDetail: []ceItem{{"2026-09-02", "0.5"}}}})
 	default:
 		http.Error(w, "unexpected", http.StatusBadRequest)
@@ -113,18 +130,38 @@ func TestCostExplorerPullsAMonthPerDayProductAndAccount(t *testing.T) {
 		t.Fatalf("per-account lines %v", sums)
 	}
 
-	// Every call is the one read-only action, over the Beijing month; the by-product calls name their product.
-	var perProduct []string
+	for _, l := range got.Lines {
+		want := [3]string{"Cloud Virtual Machine", "Standard CVM", "23"}
+		if l.ServiceName == "cloud log service" {
+			want = [3]string{"cloud log service", "Log storage", "9"}
+		}
+		if have := [3]string{l.ServiceName, l.ServiceSubcat, l.RegionID}; have != want || !strings.Contains(l.Vendor["x_RegionName"], "(") {
+			t.Errorf("line %v %q, want %v", have, l.Vendor["x_RegionName"], want)
+		}
+	}
+
+	// Every call is the one read-only action, over the Beijing month; the daily calls name a region and subproduct.
+	var daily []string
 	for _, c := range f.calls {
 		if c.Action != "DescribeCustomerOwnCostExplorerSummary" || c.Start != "2026-09-01 00:00:00" || c.End != "2026-09-30 23:59:59" {
 			t.Errorf("call %+v", c)
 		}
-		if c.Business != "" {
-			perProduct = append(perProduct, c.Business+"/"+c.Period)
+		if c.Period == "day" {
+			daily = append(daily, c.Sub+"@"+c.Region)
 		}
 	}
-	if strings.Join(perProduct, ",") != "p_cvm/day,p_cls/day" || len(f.calls) != 4 {
-		t.Fatalf("by-product calls %v of %d calls", perProduct, len(f.calls))
+	if strings.Join(daily, ",") != "sp_cvm@23,sp_cls@9" || len(f.calls) != 9 {
+		t.Fatalf("daily calls %v of %d calls", daily, len(f.calls))
+	}
+}
+
+// A filter the service drops must not load: the subproducts of one product would be every subproduct.
+func TestCostExplorerRefusesAFilterTheServiceIgnored(t *testing.T) {
+	f, ce := newFakeCostExplorer(t)
+	f.ignoreProductFilter = true
+	_, err := ce.MonthLines(context.Background(), "200045645249", sep)
+	if err == nil || !strings.Contains(err.Error(), "add up") {
+		t.Fatalf("got %v, want the month refused", err)
 	}
 }
 

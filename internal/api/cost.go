@@ -101,8 +101,8 @@ func mountCost(mux Mux, a auth.Authenticator, d CostDeps) {
 		if by == "" {
 			by = "service"
 		}
-		if by != "service" && by != "resource" && by != "account" {
-			return errors.Join(catalog.ErrInvalid, errors.New("by is service, resource or account"))
+		if by != "service" && by != "subproduct" && by != "region" && by != "resource" && by != "account" {
+			return errors.Join(catalog.ErrInvalid, errors.New("by is service, subproduct, region, resource or account"))
 		}
 		f := cost.DailyFilter{From: from, To: to, ProjectID: q.Get("project"), EnvironmentID: q.Get("environment"), Account: q.Get("account")}
 		for _, id := range []string{f.ProjectID, f.EnvironmentID} {
@@ -134,7 +134,7 @@ func mountCost(mux Mux, a auth.Authenticator, d CostDeps) {
 			return errors.Join(catalog.ErrInvalid, errors.New("granularity is day or month"))
 		}
 		if _, ok := cost.SeriesBy[by]; !ok {
-			return errors.Join(catalog.ErrInvalid, errors.New("by is none, service, resource, account, project, environment or provider"))
+			return errors.Join(catalog.ErrInvalid, errors.New("by is none, service, subproduct, region, resource, account, project, environment or provider"))
 		}
 		if granularity == "day" && to.Sub(from) > 367*24*time.Hour {
 			return errors.Join(catalog.ErrInvalid, errors.New("by day, the range is at most a year; use months for longer"))

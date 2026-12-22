@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { finops, type BreakdownRow } from './api'
 import { money } from './fmt'
+import { useHasResources } from './useHasResources'
 
-const views = { service: ['Service', 'services'], resource: ['Resource', 'resources'], account: ['Account', 'accounts'] } as const
+const views = { service: ['Service', 'services'], subproduct: ['Subproduct', 'subproducts'], region: ['Region', 'regions'], resource: ['Resource', 'resources'], account: ['Account', 'accounts'] } as const
 
 /** Where the money went: top services or resources, ranked, single hue. */
 export function Breakdown({ tenantId, from, to, project, environment, account }: { tenantId: string; from: string; to: string; project?: string; environment?: string; account?: string }) {
-  const [by, setBy] = useState<keyof typeof views>('service')
+  const [picked, setBy] = useState<keyof typeof views>('service')
+  const hasResources = useHasResources(tenantId, { from, to, project, environment, account })
+  const by = picked === 'resource' && !hasResources ? 'service' : picked
   const [rows, setRows] = useState<BreakdownRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -27,7 +30,7 @@ export function Breakdown({ tenantId, from, to, project, environment, account }:
       <div className="toolbar">
         <h2 style={{ marginRight: 'auto' }}>Top {views[by][1]}</h2>
         <div className="segmented" role="group" aria-label="Break down by">
-          {(Object.keys(views) as (keyof typeof views)[]).map((b) => (
+          {(Object.keys(views) as (keyof typeof views)[]).filter((b) => b !== 'resource' || hasResources).map((b) => (
             <button key={b} aria-pressed={by === b} onClick={() => setBy(b)}>
               {views[b][0]}
             </button>
@@ -40,7 +43,7 @@ export function Breakdown({ tenantId, from, to, project, environment, account }:
         {rows?.map((r) => (
           <li key={r.key}>
             <span className="name">
-              {by === 'account' && r.name ? r.name : r.key}
+              {(by === 'account' || by === 'region') && r.name ? r.name : r.key}
               {by === 'resource' && <span className="muted"> · {r.service}</span>}
               {by === 'account' && r.name && <span className="muted"> · {r.key}</span>}
             </span>

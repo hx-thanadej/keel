@@ -284,8 +284,8 @@ dialog.jump::backdrop { background: rgba(0, 0, 0, 0.5); }
 
 /* ---- FinOps ---- */
 .toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-bottom: var(--space-3); }
-.segmented { display: inline-flex; border: 1px solid var(--control-border); border-radius: var(--radius); overflow: hidden; }
-.segmented button { border: 0; background: var(--surface); color: var(--muted); padding: 5px 12px; }
+.segmented { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--control-border); border-radius: var(--radius); overflow: hidden; }
+.segmented button { border: 0; background: var(--surface); color: var(--muted); padding: 5px 8px; font-size: 0.93em; }
 .segmented button[aria-pressed='true'] { background: var(--text); color: var(--bg); font-weight: 600; }
 .toolbar input[type='date'], .toolbar input[type='month'], .toolbar select { width: auto; }
 .toolbar label { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-width: 0; max-width: 100%; }

@@ -141,11 +141,11 @@ func TestCostUploadAndQuery(t *testing.T) {
 	if fmt.Sprint(body["periods"]) != "[2026-08 2026-09]" || len(all) != 1 || all[0]["total"] != body["total"] || fmt.Sprint(all[0]["values"]) != "[0.00 "+body["total"].(string)+"]" {
 		t.Errorf("month series %v", body)
 	}
-	for _, bad := range []string{"granularity=week", "by=region", "from=2024-01-01&to=2026-01-01", "project=x"} {
+	for _, bad := range []string{"granularity=week", "by=zone", "from=2024-01-01&to=2026-01-01", "project=x"} {
 		st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/series?"+bad, nil)
 		mustStatus(t, st, 400, body)
 	}
-	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/breakdown?by=region", nil)
+	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/breakdown?by=zone", nil)
 	mustStatus(t, st, 400, body)
 	st, body = v.do("GET", "/v1/tenants/"+tat+"/costs/breakdown?from=2026-09-01&to=2026-10-01&by=resource&limit=1", nil)
 	mustStatus(t, st, 200, body)

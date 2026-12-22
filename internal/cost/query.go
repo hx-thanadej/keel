@@ -157,6 +157,11 @@ func (q Queries) Breakdown(ctx context.Context, tenantID string, f DailyFilter, 
 	switch by {
 	case "resource":
 		key = "coalesce(nullif(resource_id, ''), '(no resource id)')"
+	case "subproduct":
+		key, service = "coalesce(nullif(service_subcategory, ''), '(not reported)')", "''"
+	case "region":
+		key, service = "coalesce(nullif(region_id, ''), '(not reported)')", "''"
+		name = "coalesce((SELECT max(f.vendor->>'x_RegionName') FROM cost_facts f WHERE f.current AND f.region_id = k), '')"
 	case "account":
 		key, service = "sub_account_id", "''"
 		name = "coalesce((SELECT max(a.name) FROM cloud_accounts a WHERE a.external_id = k), '')"
