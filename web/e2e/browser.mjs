@@ -141,6 +141,19 @@ for (const [tab, slug] of pages) {
   await page.close()
 }
 
+// ---- 1c. Chart text stays the size of text: the plot is drawn at its own width, not stretched to it.
+for (const width of [1920, 900]) {
+  const page = await open({ width, height: 900, dark: false, long: false })
+  await settle(page, 'costs', 'tat')
+  await page.waitForSelector('.plot text')
+  const tall = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.plot text')].map((t) => t.getBoundingClientRect().height)))
+  if (tall > 18) {
+    failed++
+    console.error(`FAIL costs at ${width}px: chart text is ${tall.toFixed(1)}px tall`)
+  }
+  await page.close()
+}
+
 // ---- 2. axe and the colours the browser really draws, on every page in both themes and sizes.
 if (args.has('--axe')) {
   const ratio = (a, b) => {

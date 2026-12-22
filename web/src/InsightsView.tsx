@@ -175,7 +175,7 @@ function DoraChart({ months }: { months: DoraReport[] }) {
   const h = 120
   return (
     <figure className="card" aria-label="Deployments per month">
-      <svg viewBox={`0 0 ${months.length * w} ${h + 34}`} width="100%" role="img" aria-label="Production deployments per month">
+      <svg viewBox={`0 0 ${months.length * w} ${h + 34}`} width={months.length * w} height={h + 34} style={{ maxWidth: '100%', height: 'auto' }} role="img" aria-label="Production deployments per month">
         {months.map((m, i) => {
           const bh = Math.round((m.tenant.deployments / max) * h)
           return (

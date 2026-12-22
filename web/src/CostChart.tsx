@@ -1,9 +1,9 @@
 import { useId, useState } from 'react'
 import { money } from './fmt'
+import { useWidth } from './useWidth'
 
 export type Bar = { label: string; total: number; parts: { name: string; tone: string; amount: number }[] }
 
-const W = 640
 const H = 180
 const LEFT = 40
 
@@ -14,12 +14,14 @@ const LEFT = 40
 export function CostChart({ bars, stacked, currency, label }: { bars: Bar[]; stacked: boolean; currency: string; label: string }) {
   const [active, setActive] = useState<number | null>(null)
   const tipId = useId()
+  const [measure, W] = useWidth(640)
   const height = (b: Bar) => (stacked ? b.parts.reduce((a, p) => a + Math.max(p.amount, 0), 0) : Math.max(...b.parts.map((p) => p.amount), 0))
   const top = Math.max(...bars.map(height), 0)
   if (top <= 0) return null
   const slot = (W - LEFT) / bars.length
   const width = Math.max(Math.min(slot * 0.75, 64), 2)
-  const every = Math.max(1, Math.ceil(bars.length / 7))
+  // A label every so often, leaving each the room a date takes.
+  const every = Math.max(1, Math.ceil(bars.length / Math.max(1, Math.floor((W - LEFT) / 90))))
   const y = (v: number) => 10 + H - (v / top) * H
   // The range can change under a column being pointed at.
   const at = active !== null && active < bars.length ? active : null
@@ -39,6 +41,7 @@ export function CostChart({ bars, stacked, currency, label }: { bars: Bar[]; sta
 
   return (
     <div
+      ref={measure}
       className="chart-wrap"
       role="group"
       aria-label={`${label} chart. Use the left and right arrow keys to read each column.`}
