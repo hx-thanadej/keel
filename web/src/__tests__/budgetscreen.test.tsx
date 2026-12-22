@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { daysInYear, typedAs, yearlyAmount } from '../features/budgets/amount'
 import { runningTotals, varianceStatus } from '../features/budgets/budgetStatus'
 import { BudgetsView } from '../features/budgets/BudgetsView'
 import type { BudgetStatus } from '../lib/api'
@@ -42,7 +43,7 @@ describe('budget screen', () => {
     const form = within(screen.getByRole('form', { name: 'New budget' }))
     expect((form.getByLabelText(/^Project/) as HTMLSelectElement).value).toBe('p1')
     expect((form.getByLabelText(/^Environment/) as HTMLSelectElement).value).toBe('e2')
-    expect(document.activeElement).toBe(form.getByLabelText(/Yearly amount/)) // the form is far down the page: take them there
+    expect(document.activeElement).toBe(form.getByLabelText(/^Amount \(/)) // the form is far down the page: take them there
   })
 
   it('changes the amount, alerts and address of a budget', async () => {
@@ -51,14 +52,16 @@ describe('budget screen', () => {
     render(<BudgetsView tenantId="t1" />)
     await user.click(await screen.findByRole('button', { name: 'Edit budget and alerts' }))
     const form = within(screen.getByRole('form', { name: 'Edit budget' }))
-    await user.clear(form.getByLabelText(/^Amount/))
-    await user.type(form.getByLabelText(/^Amount/), '7,800')
+    // 3650 a year reads back as 10 a day.
+    expect((form.getByLabelText(/^Amount \(/) as HTMLInputElement).value).toBe('10')
+    await user.clear(form.getByLabelText(/^Amount \(/))
+    await user.type(form.getByLabelText(/^Amount \(/), '30')
     await user.click(form.getByRole('button', { name: 'Add an alert' }))
     await user.selectOptions(form.getByLabelText('Alert 2: measured by'), 'forecast')
     await user.clear(form.getByLabelText('Alert 2: percent of budget'))
     await user.type(form.getByLabelText('Alert 2: percent of budget'), '100')
     await user.click(form.getByRole('button', { name: 'Save changes' }))
-    await waitFor(() => expect(sent).toEqual([{ method: 'PATCH', path: 'budgets/b1', body: { amount: '7800', thresholds: [{ pct: 80, basis: 'actual' }, { pct: 100, basis: 'forecast' }], webhook_url: null } }]))
+    await waitFor(() => expect(sent).toEqual([{ method: 'PATCH', path: 'budgets/b1', body: { amount: String(30 * daysInYear(year)), thresholds: [{ pct: 80, basis: 'actual' }, { pct: 100, basis: 'forecast' }], webhook_url: null } }]))
   })
 
   it('removes a budget only after asking', async () => {
@@ -69,6 +72,13 @@ describe('budget screen', () => {
     expect(sent).toEqual([])
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove budget' }))
     await waitFor(() => expect(sent).toEqual([{ method: 'POST', path: 'budgets/b1/archive', body: null }]))
+  })
+
+  it('turns an amount per day into the year it is stored as, leap years included, and reads it back', () => {
+    expect([yearlyAmount(30, 'day', 2026), yearlyAmount(30, 'day', 2028), yearlyAmount(9000, 'year', 2026)]).toEqual(['10950', '10980', '9000'])
+    expect(typedAs('10950', 2026)).toEqual({ value: '30', per: 'day' })
+    expect(typedAs('365000', 2026)).toEqual({ value: '1000', per: 'day' })
+    expect(typedAs('7800', 2026)).toEqual({ value: '7800', per: 'year' })
   })
 
   it('adds up a month day by day, leaving days not yet billed empty', () => {

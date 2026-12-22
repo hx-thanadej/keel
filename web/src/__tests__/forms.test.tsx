@@ -240,8 +240,9 @@ describe('New budget', () => {
 
   it('names the currency in the amount label and explains each choice', async () => {
     const { form } = await start()
-    expect(within(form).getByLabelText('Yearly amount (THB)')).toBeTruthy()
-    expect(described(within(form).getByLabelText('Yearly amount (THB)'))).toMatch(/in THB, for example 365000/)
+    expect(within(form).getByLabelText('Amount (THB)')).toBeTruthy()
+    expect(described(within(form).getByLabelText('Amount (THB)'))).toMatch(/each day, for example 30/)
+    expect(described(within(form).getByLabelText('Amount applies'))).toMatch(/the same limit every day/)
     expect(described(within(form).getByLabelText(/^Environment/))).toMatch(/All environments to cover the whole project/)
     expect(described(within(form).getByLabelText('Year'))).toMatch(/1 January to 31 December/)
     expect(within(form).getByLabelText('Project')).toBeTruthy()
@@ -250,10 +251,10 @@ describe('New budget', () => {
   it('explains what is wrong with the amount in plain words', async () => {
     const { form, sent, user } = await start()
     await user.selectOptions(within(form).getByLabelText('Project'), 'p1')
-    const amount = within(form).getByLabelText('Yearly amount (THB)')
+    const amount = within(form).getByLabelText('Amount (THB)')
     await user.type(amount, 'THB 5')
     await user.tab()
-    expect(described(amount)).toContain('Use digits only, like 365000 or 365000.50.')
+    expect(described(amount)).toContain('Use digits only, like 30 or 30.50.')
     await user.clear(amount)
     await user.type(amount, '0')
     await user.tab()
@@ -274,17 +275,30 @@ describe('New budget', () => {
     await user.selectOptions(within(form).getByLabelText('Project'), 'p1')
     await user.selectOptions(within(form).getByLabelText(/^Environment/), 'e1')
     expect(within(form).getByText(/It will be named “crm-prod 20\d\d”\./)).toBeTruthy()
-    await user.type(within(form).getByLabelText('Yearly amount (THB)'), '365,000')
+    await user.selectOptions(within(form).getByLabelText('Amount applies'), 'year')
+    await user.type(within(form).getByLabelText('Amount (THB)'), '365,000')
     await user.click(within(form).getByRole('button', { name: 'Create budget' }))
     const status = await screen.findByText(/Budget “crm-prod 20\d\d” created\./)
     expect(status.getAttribute('role')).toBe('status')
     expect(sent[0].body).toMatchObject({ project_id: 'p1', environment_id: 'e1', amount: '365000' })
   })
 
+  it('takes an amount per day and says what the year comes to', async () => {
+    const { form, sent, user } = await start()
+    await user.selectOptions(within(form).getByLabelText('Project'), 'p1')
+    await user.clear(within(form).getByLabelText('Year'))
+    await user.type(within(form).getByLabelText('Year'), '2026')
+    await user.type(within(form).getByLabelText('Amount (THB)'), '30')
+    expect(described(within(form).getByLabelText('Amount (THB)'))).toContain('That is 10,950.00 THB for 2026.')
+    await user.click(within(form).getByRole('button', { name: 'Create budget' }))
+    await screen.findByText(/Budget “crm 2026” created\./)
+    expect(sent[0].body).toMatchObject({ amount: '10950', year: 2026 })
+  })
+
   it('turns a refusal into a plain sentence in an alert', async () => {
     const { form, user } = await start(new Response('{"error":"forbidden"}', { status: 403 }))
     await user.selectOptions(within(form).getByLabelText('Project'), 'p1')
-    await user.type(within(form).getByLabelText('Yearly amount (THB)'), '1000')
+    await user.type(within(form).getByLabelText('Amount (THB)'), '1000')
     await user.click(within(form).getByRole('button', { name: 'Create budget' }))
     // Scoped to the form: another part of the page (the bill sync panel, which this test does not route) may announce its own failure.
     expect((await within(form).findByRole('alert')).textContent).toBe('You are not allowed to create budgets for this project.')

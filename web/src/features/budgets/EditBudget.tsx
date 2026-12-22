@@ -3,13 +3,17 @@ import { Field, FormStatus } from '../../components/Field'
 import { useDialog } from '../../components/useDialog'
 import { useFieldErrors } from '../../hooks/useFieldErrors'
 import { finops, ApiError, type Budget, type Threshold } from '../../lib/api'
+import { AmountField } from './AmountField'
+import { typedAs, yearlyAmount } from './amount'
 
 const failure = (e: unknown) => (e instanceof ApiError && e.status === 403 ? 'You are not allowed to change budgets for this project.' : (e as Error).message)
 
 /** Change a budget's amount and alerts, or remove it. */
 export function EditBudget({ tenantId, budget, onSaved, onRemoved }: { tenantId: string; budget: Budget; onSaved: () => void; onRemoved: () => void }) {
   const [open, setOpen] = useState(false)
-  const [amount, setAmount] = useState(budget.amount)
+  const [first] = useState(() => typedAs(budget.amount, budget.year))
+  const [amount, setAmount] = useState(first.value)
+  const [per, setPer] = useState(first.per)
   const [alerts, setAlerts] = useState<Threshold[]>(budget.thresholds ?? [])
   const [webhook, setWebhook] = useState(budget.webhook_url ?? '')
   const [error, setError] = useState<string | null>(null)
@@ -18,7 +22,7 @@ export function EditBudget({ tenantId, budget, onSaved, onRemoved }: { tenantId:
 
   const cleaned = amount.replace(/[,\s]/g, '')
   const problem = {
-    amount: /^\d+(\.\d+)?$/.test(cleaned) && Number(cleaned) > 0 ? null : 'Enter the yearly amount in digits, more than zero.',
+    amount: /^\d+(\.\d+)?$/.test(cleaned) && Number(cleaned) > 0 ? null : 'Enter the amount in digits, more than zero.',
     alerts: alerts.every((a) => a.pct > 0 && a.pct <= 1000) ? null : 'Each alert needs a percentage from 1 to 1000.',
     webhook: webhook === '' || webhook.startsWith('https://') ? null : 'The address must start with https://',
   }
@@ -55,7 +59,7 @@ export function EditBudget({ tenantId, budget, onSaved, onRemoved }: { tenantId:
             setError(null)
             if (!errors.attempt(problem, e)) return
             try {
-              await finops.updateBudget(tenantId, budget.id, { amount: cleaned, thresholds: alerts, webhook_url: webhook || null })
+              await finops.updateBudget(tenantId, budget.id, { amount: yearlyAmount(Number(cleaned), per, budget.year), thresholds: alerts, webhook_url: webhook || null })
               setOpen(false)
               onSaved()
             } catch (err) {
@@ -63,9 +67,7 @@ export function EditBudget({ tenantId, budget, onSaved, onRemoved }: { tenantId:
             }
           }}
         >
-          <Field label={`Amount for ${budget.year} (${budget.currency})`} help="The total for the whole year. Each month gets its share by number of days." error={errors.shows('amount') ? problem.amount : null}>
-            {(f) => <input {...f} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} onBlur={() => errors.leave('amount')} />}
-          </Field>
+          <AmountField value={amount} per={per} year={budget.year} currency={budget.currency} error={errors.shows('amount') ? problem.amount : null} onChange={setAmount} onPer={setPer} onBlur={() => errors.leave('amount')} />
           <fieldset>
             <legend>Alert me when a month</legend>
             {alerts.map((a, i) => (
