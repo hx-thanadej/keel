@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/big"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,11 +36,14 @@ type Inventory interface {
 // VMEngine recommends instance sizes for Tencent CVM, which has no native
 // size recommender (#70, ADR-0013).
 type VMEngine struct {
-	Service   Service
-	Catalog   Catalog
-	Inventory func(account string) Inventory
-	Region    string
-	Now       func() time.Time
+	// PreferFamily is the instance family general-purpose servers are sized into, e.g. SA9. Empty, or with nothing
+	// that fits, a server stays in its own family.
+	PreferFamily string
+	Service      Service
+	Catalog      Catalog
+	Inventory    func(account string) Inventory
+	Region       string
+	Now          func() time.Time
 	// Client evaluates only instances in client-owned accounts (ADR-0018),
 	// read through the client's role. Otherwise those are skipped: Keel's
 	// own roles do not reach a client's organisation.
@@ -51,6 +55,7 @@ const (
 	listCurrency     = "USD" // what Tencent's international site quotes
 	vmLookback       = 35
 	vmProdHistory    = 32
+	vmMemHeadroom    = 1.5 // a VM's peak memory fills at most two thirds of the size offered
 	vmTargetCPU      = 0.7 // size so that p95 CPU lands at ≤70%
 	vmMinPriceSaving = 0.2 // recommend only if the new type costs ≤80%
 )
@@ -85,8 +90,11 @@ func (e VMEngine) Run(ctx context.Context) (VMResult, error) {
 			return err
 		}
 		for _, r := range recs {
-			_, changed, err := e.Service.Upsert(ctx, t, r)
+			kept, changed, err := e.Service.Upsert(ctx, t, r)
 			if err != nil {
+				return err
+			}
+			if err := e.replaceOlder(ctx, t, kept); err != nil {
 				return err
 			}
 			if changed {
@@ -250,20 +258,26 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 		needCPU := cur.CPU * u.cpuP95 / 100 / vmTargetCPU
 		needMem := cur.MemoryGiB // unmeasured memory: never shrink it
 		if u.memMeasured {
-			needMem = cur.MemoryGiB * u.memMax / 100 * memHeadroom
+			needMem = cur.MemoryGiB * u.memMax / 100 * vmMemHeadroom
 		}
+		fitting := func(family string) []InstanceType {
+			var fits []InstanceType
+			for _, t := range types {
+				if t.Family == family && t.CPU >= needCPU && t.MemoryGiB >= needMem && t.HourlyPrice > 0 {
+					fits = append(fits, t)
+				}
+			}
+			return fits
+		}
+		// Its own family unless a preferred one is named: another family is other hardware.
 		var fits []InstanceType
-		for _, t := range types {
-			if t.CPU >= needCPU && t.MemoryGiB >= needMem && t.HourlyPrice > 0 {
-				fits = append(fits, t)
-			}
+		if e.PreferFamily != "" && generalPurpose(cur.Family) {
+			fits = fitting(e.PreferFamily)
 		}
-		sort.Slice(fits, func(i, j int) bool {
-			if fits[i].HourlyPrice != fits[j].HourlyPrice {
-				return fits[i].HourlyPrice < fits[j].HourlyPrice
-			}
-			return fits[i].Family == cur.Family // tie → same family
-		})
+		if len(fits) == 0 {
+			fits = fitting(cur.Family)
+		}
+		sort.Slice(fits, func(i, j int) bool { return fits[i].HourlyPrice < fits[j].HourlyPrice })
 		if len(fits) == 0 || fits[0].HourlyPrice > cur.HourlyPrice*(1-vmMinPriceSaving) {
 			res.Skipped["no_change"]++
 			continue
@@ -275,10 +289,10 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 		}
 		// Priced from what the bill says the server costs; a bill that names no server leaves the list price.
 		cost, basis, paidIn := u.monthlyEffective, "effective", currency
-		method := "cheapest type covering p95 CPU at 70% and max memory × 1.15; savings = effective cost × price ratio"
+		method := "cheapest type of the preferred or current family covering p95 CPU at 70% and max memory × 1.5; savings = effective cost × price ratio"
 		if cost <= 0 {
 			cost, basis, paidIn = cur.HourlyPrice*hoursPerMonth, "list", listCurrency
-			method = "cheapest type covering p95 CPU at 70% and max memory × 1.15; savings = pay-as-you-go list price difference, as the bill does not name this server: discounts are not counted"
+			method = "cheapest type of the preferred or current family covering p95 CPU at 70% and max memory × 1.5; savings = pay-as-you-go list price difference, as the bill does not name this server: discounts are not counted"
 		}
 		saving := cost * (1 - best.HourlyPrice/cur.HourlyPrice)
 		span := float64(vmLookback)
@@ -298,4 +312,39 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 		recs = append(recs, r)
 	}
 	return recs, nil
+}
+
+// replaceOlder withdraws the engine's other open advice for the same server: one piece of advice per server. Another
+// action is another fingerprint, so Upsert alone would leave both open.
+func (e VMEngine) replaceOlder(ctx context.Context, tenant string, by Recommendation) error {
+	if by.State != "open" {
+		return nil
+	}
+	now := time.Now
+	if e.Now != nil {
+		now = e.Now
+	}
+	return e.Service.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE recommendations SET state = 'superseded', updated_at = now()
+			WHERE source = 'engine:vm' AND resource_id = $1 AND state = 'open' AND id <> $2 RETURNING coalesce(finding_id::text, '')`, by.ResourceID, by.ID)
+		if err != nil {
+			return err
+		}
+		findings, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, id := range findings {
+			if err := resolveFinding(ctx, tx, id, "superseded by newer advice", now()); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// generalPurpose reports whether a family is one whose servers can move to another: standard Intel and AMD ones, and
+// the basic BF family. Compute, memory, disk, GPU and ARM (SR) families were chosen for their hardware.
+func generalPurpose(family string) bool {
+	return strings.HasPrefix(family, "BF") || strings.HasPrefix(family, "S") && !strings.HasPrefix(family, "SR")
 }

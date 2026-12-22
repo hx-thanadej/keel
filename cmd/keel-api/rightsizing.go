@@ -169,6 +169,7 @@ func rightsizeAll(ctx context.Context, st *store.Store, prs *apply.Applier, wast
 		return
 	}
 	vm := rightsize.VMEngine{Service: rightsize.Service{Store: st}, Catalog: tencent.Catalog{API: catAPI}, Region: region,
+		PreferFamily: os.Getenv("KEEL_RIGHTSIZE_VM_FAMILY"),
 		Inventory: func(account string) rightsize.Inventory {
 			creds, err := keelRole(st, base, account, role, region, "")
 			if err != nil {
