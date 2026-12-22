@@ -188,6 +188,7 @@ export type Budget = {
   currency: string
   cost_basis: 'effective' | 'billed'
   thresholds: Threshold[]
+  webhook_url?: string | null
 }
 export type Period = 'day' | 'month' | 'year'
 export type BudgetStatus = {
@@ -308,6 +309,8 @@ export const finops = {
   budgets: (t: string) => list<Budget>(`/v1/tenants/${t}/budgets`),
   createBudget: (t: string, b: { project_id: string; environment_id?: string; name: string; year: number; amount: string }) =>
     send<Budget>(`/v1/tenants/${t}/budgets`, 'POST', b),
+  updateBudget: (t: string, b: string, change: { amount: string; thresholds: Threshold[]; webhook_url: string | null }) => send<Budget>(`/v1/tenants/${t}/budgets/${b}`, 'PATCH', change),
+  archiveBudget: (t: string, b: string) => request<void>(`/v1/tenants/${t}/budgets/${b}/archive`, { method: 'POST' }),
   status: (t: string, b: string, period: Period, date: string) =>
     request<BudgetStatus>(`/v1/tenants/${t}/budgets/${b}/status?period=${period}&date=${date}`),
   breakdown: (t: string, q: { from: string; to: string; by: 'service' | 'subproduct' | 'region' | 'resource' | 'account'; project?: string; environment?: string; account?: string; limit?: number }) => {

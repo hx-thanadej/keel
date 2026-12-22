@@ -146,16 +146,18 @@ describe('finops screens', () => {
     const statusCalls: string[] = []
     mockFetch(routes(statusCalls))
     render(<App />)
-    expect(await screen.findByText('30,000.00 THB')).toBeTruthy()
-    expect(screen.getByText(/Slightly over|Over budget|Well over/)).toBeTruthy() // variance carries a label, not colour alone
+    await screen.findByText('39,000.00 THB', { selector: '.tile .value' })
+    const tiles = within(document.querySelector<HTMLElement>('.tiles')!)
+    expect(tiles.getByText('30,000.00 THB')).toBeTruthy()
+    expect(tiles.getByText(/Slightly over|Over budget|Well over/)).toBeTruthy() // variance carries a label, not colour alone
     expect(screen.getByText('Tencent: data not final')).toBeTruthy()
-    expect(screen.getByText('39,000.00 THB')).toBeTruthy()
+    expect(tiles.getByText('39,000.00 THB')).toBeTruthy()
     expect(screen.getByText(/35,000.00 – 43,000.00/)).toBeTruthy()
     expect(screen.getByRole('img')).toBeTruthy() // the chart
     expect(await screen.findByText('Cloud Virtual Machine')).toBeTruthy()
 
     await userEvent.click(screen.getByRole('button', { name: 'Show table' }))
-    expect(screen.getAllByRole('row').length).toBe(31)
+    expect(within(screen.getByRole('table', { name: /Actual spend versus budget/ })).getAllByRole('row').length).toBe(31)
 
     await userEvent.click(screen.getByRole('button', { name: 'Day' }))
     expect(await screen.findByText('Switch to Month or Year')).toBeTruthy()

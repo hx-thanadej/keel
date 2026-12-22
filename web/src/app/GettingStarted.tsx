@@ -15,11 +15,23 @@ export function GettingStarted({ tenantId, tenantSlug, canManageConnections }: {
     )
   }
   const done = steps.filter((s) => s.state === 'done').length
+  const count = `${done} of ${steps.length} steps done`
+  // With a budget in place this page has something to show: the remaining steps wait, folded, above it.
+  if (steps.some((s) => s.id === 'budget' && s.state === 'done')) {
+    return (
+      <details className="setup-complete">
+        <summary>
+          Getting started: <span>{count}</span>
+        </summary>
+        <StepList steps={steps} next={nextStep(steps)} level={2} />
+      </details>
+    )
+  }
   return (
     <section className="card setup" aria-labelledby="setup-title">
       <div className="setup-head">
         <h2 id="setup-title">Getting started</h2>
-        <p className="muted">{`${done} of ${steps.length} steps done`}</p>
+        <p className="muted">{count}</p>
       </div>
       <StepList steps={steps} next={nextStep(steps)} level={3} />
     </section>
