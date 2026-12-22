@@ -125,6 +125,36 @@ describe('the date range picker', () => {
   })
 })
 
+describe('pointing at a column', () => {
+  const column = (label: string) => document.querySelector(`[data-column="${label}"]`) as Element
+  const open = async () => {
+    serve()
+    render(<CostsView tenantId={tat} />)
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Categorize by' }), 'account')
+    await screen.findByRole('list', { name: 'Legend' })
+  }
+
+  it('shows the day, its total and each category, and hides it on leaving', async () => {
+    await open()
+    await userEvent.hover(column('2026-12-21'))
+    const tip = screen.getByText('Aggregate').closest('[role="status"]') as HTMLElement
+    expect(tip.textContent).toBe('2026-12-21Aggregate30.00 USDtat-crm-prod30.00 USD')
+    await userEvent.unhover(screen.getByRole('group', { name: /chart/ }))
+    expect(screen.queryByText('Aggregate')).toBeNull()
+  })
+
+  it('moves along the columns with the arrow keys, and Escape hides it', async () => {
+    await open()
+    screen.getByRole('group', { name: /chart/ }).focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(screen.getByText('Aggregate').closest('[role="status"]')?.textContent).toContain('2026-12-20')
+    await userEvent.keyboard('{End}{ArrowRight}')
+    expect(screen.getByText('Aggregate').closest('[role="status"]')?.textContent).toContain('2026-12-21')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByText('Aggregate')).toBeNull()
+  })
+})
+
 describe('ranges', () => {
   it('ends days yesterday, includes the last day or month, and finds the same length before', () => {
     expect(rangeFor('daily', new Date('2026-03-01T00:00:00Z'))).toEqual({ from: '2026-01-30', to: '2026-02-28' })

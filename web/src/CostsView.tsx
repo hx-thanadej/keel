@@ -243,8 +243,8 @@ function SpendChart({ chart, error }: { chart: { series: CostSeries; by: SeriesB
   const bars: Bar[] = !series
     ? []
     : compare
-      ? series.items.map((i) => ({ label: title(i), parts: series.periods.map((p, n) => ({ name: p, tone: `c${n % 10}`, amount: Number(i.values[n]) })) }))
-      : series.periods.map((p, n) => ({ label: p, parts: series.items.map((i, k) => ({ name: title(i), tone: tone(i, k), amount: Number(i.values[n]) })) }))
+      ? series.items.map((i) => ({ label: title(i), total: Number(i.total), parts: series.periods.map((p, n) => ({ name: p, tone: `c${n % 10}`, amount: Number(i.values[n]) })) }))
+      : series.periods.map((p, n) => ({ label: p, total: Number(series.totals[n]), parts: series.items.map((i, k) => ({ name: title(i), tone: tone(i, k), amount: Number(i.values[n]) })) }))
   const legend = !series
     ? []
     : compare
