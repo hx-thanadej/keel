@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import App from '../App'
+import App from '../app/App'
 import { findingsEndpoint, operator, tat, tenantRoutes, type Routes } from './support'
 
 afterEach(() => {

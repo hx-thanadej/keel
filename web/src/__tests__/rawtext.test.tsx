@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import { RawError } from '../ListParts'
-import { failingCheck, plainText } from '../labels'
+import { RawError } from '../components/ListParts'
+import { failingCheck, plainText } from '../lib/labels'
 
 afterEach(cleanup)
 

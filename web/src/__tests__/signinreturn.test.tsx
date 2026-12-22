@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import App from '../App'
-import { rememberPage, takeRememberedPage } from '../returnTo'
+import App from '../app/App'
+import { rememberPage, takeRememberedPage } from '../app/returnTo'
 import { member, mockFetch, operator, tenantRoutes } from './support'
 
 const KEY = 'keel.returnTo'

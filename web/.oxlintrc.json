@@ -78,8 +78,24 @@
   },
   "overrides": [
     {
+      "files": ["src/features/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "regex": "^\\.\\./[a-z]+/|/app/", "message": "A feature imports only itself and the shared folders (components, hooks, lib). Move what two features need into one of those." }
+        ] }]
+      }
+    },
+    {
+      "files": ["src/components/**", "src/hooks/**", "src/lib/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": [
+          { "regex": "/(features|app)/", "message": "Shared code does not import from a feature or from the app." }
+        ] }]
+      }
+    },
+    {
       "files": [
-        "src/fmt.ts",
+        "src/lib/fmt.ts",
         "src/__tests__/**"
       ],
       "rules": {

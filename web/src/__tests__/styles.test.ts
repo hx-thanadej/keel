@@ -95,7 +95,7 @@ describe('a phone', () => {
 
 describe('no colour written into a component', () => {
   const dir = 'src'
-  const sources = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && f !== 'theme.ts').map((f) => [f, readFileSync(`${dir}/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')] as const)
+  const sources = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('__tests__') && f !== 'lib/theme.ts').map((f) => [f, readFileSync(`${dir}/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')] as const)
   it('reads some sources', () => expect(sources.length).toBeGreaterThan(30))
   it.each(sources)('%s draws colour only through the theme tokens (var(--…)), never a hex, rgb or hsl literal', (_f, text) => {
     expect(text.match(/(["'`])\s*#[0-9a-fA-F]{3,8}\s*\1|\brgba?\(|\bhsla?\(/g) ?? []).toEqual([])

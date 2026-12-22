@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { explainMonth, explainRun, EMPTY_NEXT, type SyncMonth, type SyncStatus } from '../billSync'
-import { dateTime, relativeTime } from '../fmt'
-import { BillSyncPanel } from '../BillSyncStatus'
-import { CostsView } from '../CostsView'
-import { BudgetsView } from '../BudgetsView'
-import { ConnectionsView } from '../ConnectionsView'
+import { explainMonth, explainRun, EMPTY_NEXT, type SyncMonth, type SyncStatus } from '../lib/billSync'
+import { dateTime, relativeTime } from '../lib/fmt'
+import { BillSyncPanel } from '../components/BillSyncStatus'
+import { CostsView } from '../features/costs/CostsView'
+import { BudgetsView } from '../features/budgets/BudgetsView'
+import { ConnectionsView } from '../features/connections/ConnectionsView'
 
 const tenant = 't-1'
 const NOW = new Date('2026-10-15T10:00:00Z')

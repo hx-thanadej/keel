@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import App from '../App'
-import { ConnectionsView } from '../ConnectionsView'
-import type { CloudConnection } from '../api'
+import App from '../app/App'
+import { ConnectionsView } from '../features/connections/ConnectionsView'
+import type { CloudConnection } from '../lib/api'
 import { findingsEndpoint, operator, tat, tenantRoutes, type Routes } from './support'
 
 afterEach(() => {

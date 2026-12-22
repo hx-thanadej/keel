@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountsIn, compactNumber, date, dateTime, exactTime, list, money, monthLabel, moment, number, relativeTime, timeOfDay } from '../fmt'
+import { amountsIn, compactNumber, date, dateTime, exactTime, list, money, monthLabel, moment, number, relativeTime, timeOfDay } from '../lib/fmt'
 
 const NOW = Date.parse('2026-10-15T12:00:00Z')
 const pad2 = (n: number) => String(n).padStart(2, '0')
