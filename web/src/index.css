@@ -578,3 +578,9 @@ dialog.confirm .notice.error { margin-top: var(--space-3); }
 .chart-tip dt { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .chart-tip dd { margin: 0; text-align: right; font-family: var(--font-figure); font-variant-numeric: tabular-nums; }
 .chart-tip dd.sum { font-weight: 700; }
+
+/* Budget screen: the row being looked at, and the alert rows in the edit form. */
+.data-table tr[aria-current] td { background: var(--hover); }
+.form fieldset { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); justify-items: start; }
+.form fieldset .toolbar { margin: 0; }
+.form fieldset input[type='number'] { width: 6em; }

@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react'
 import { NoCostData } from '../../components/BillSyncStatus'
 import { api, finops, windowFor, ApiError, type Budget, type BudgetStatus, type Environment, type Period, type Project } from '../../lib/api'
+import { AmountField } from './AmountField'
+import { yearlyAmount, type Per } from './amount'
 import { BudgetChart } from './BudgetChart'
+import { BudgetOverview, type Scope } from './BudgetOverview'
+import { EditBudget } from './EditBudget'
+import { runningTotals, varianceStatus } from './budgetStatus'
 import { Breakdown } from '../../components/Breakdown'
 import { money as fmtMoney } from '../../lib/fmt'
 import { Field, FormStatus } from '../../components/Field'
@@ -18,6 +23,7 @@ export function BudgetsView({ tenantId }: { tenantId: string }) {
   const [error, setError] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const [created, setCreated] = useState<string | null>(null)
+  const [asked, setAsked] = useState<Scope | null>(null) // "Set a budget" pressed for one project and environment
 
   useEffect(() => {
     let stale = false
@@ -45,61 +51,51 @@ export function BudgetsView({ tenantId }: { tenantId: string }) {
     return [p?.name ?? 'Project', e ? e.name : 'all environments', b.provider ? providerName(b.provider) : null].filter(Boolean).join(' · ')
   }
 
+  const again = () => setReload((n) => n + 1)
+
   if (error) return <p className="notice error" role="alert">{error}</p>
   if (!budgets) return <p className="muted" role="status">Loading budgets…</p>
-  const current = budgets.find((b) => b.id === selected)
+  const current = budgets.find((b) => b.id === selected) ?? budgets[0]
   return (
     <section>
-      {budgets.length > 0 && (
-        <div className="toolbar">
-          <label className="muted" htmlFor="budget-pick">
-            Budget
-          </label>
-          <select id="budget-pick" value={selected ?? ''} onChange={(e) => setSelected(e.target.value)}>
-            {budgets.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} — {scope(b)} ({b.year})
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
       {budgets.length === 0 && (
         <>
           <p className="muted">No budgets yet.</p>
           <NoCostData tenantId={tenantId} />
         </>
       )}
-      {current && <BudgetDetail key={current.id} tenantId={tenantId} budget={current} scope={scope(current)} />}
+      <BudgetOverview tenantId={tenantId} budgets={budgets} projects={projects} envs={envs} selected={current?.id ?? null} scope={scope} onSelect={setSelected} onNew={setAsked} />
+      {current && (
+        <>
+          <h2>{current.name}</h2>
+          <EditBudget key={`edit-${current.id}-${reload}`} tenantId={tenantId} budget={current} onSaved={again} onRemoved={() => (setSelected(null), setCreated(`Budget “${current.name}” removed.`), again())} />
+          <BudgetDetail key={`${current.id}-${reload}`} tenantId={tenantId} budget={current} scope={scope(current)} />
+        </>
+      )}
       <p role="status" className={created ? 'notice ok' : undefined}>
         {created}
       </p>
       <NewBudget
+        key={asked ? `${asked.project}-${asked.env}` : 'new'}
+        preset={asked}
+        onClose={() => setAsked(null)}
         tenantId={tenantId}
         projects={projects}
         envs={envs}
         currency={budgets[0]?.currency}
         onCreated={(name) => {
           setCreated(`Budget “${name}” created.`)
-          setReload((n) => n + 1)
+          setAsked(null)
+          again()
         }}
       />
     </section>
   )
 }
 
-function varianceStatus(st: BudgetStatus) {
-  const v = Number(st.variance)
-  const toDate = Number(st.budget_to_date) || 1
-  const r = v / toDate
-  if (r <= 0) return { cls: 'good', icon: '✓', text: 'Under budget' }
-  if (r < 0.1) return { cls: 'warning', icon: '!', text: 'Slightly over' }
-  if (r < 0.25) return { cls: 'serious', icon: '!', text: 'Over budget' }
-  return { cls: 'critical', icon: '✕', text: 'Well over budget' }
-}
-
 function BudgetDetail({ tenantId, budget, scope }: { tenantId: string; budget: Budget; scope: string }) {
   const [period, setPeriod] = useState<Period>('month')
+  const [running, setRunning] = useState(false)
   const [date, setDate] = useState(() => {
     const t = today()
     return t.startsWith(String(budget.year)) ? t : `${budget.year}-12-31`
@@ -123,6 +119,9 @@ function BudgetDetail({ tenantId, budget, scope }: { tenantId: string; budget: B
   const dayAfter = new Date(new Date(date + 'T00:00:00Z').getTime() + 86400000).toISOString().slice(0, 10)
   const w = { from: full.from, to: dayAfter < full.to ? dayAfter : full.to }
   const vs = st && varianceStatus(st)
+  const past = st?.series?.filter((p) => p.actual !== '') ?? []
+  const over = past.filter((p) => Number(p.actual) > Number(p.budget)).length
+  const step = period === 'year' ? 'month' : 'day'
   const windowName = period === 'day' ? 'Today' : period === 'month' ? 'Month' : 'Year'
   return (
     <>
@@ -158,14 +157,16 @@ function BudgetDetail({ tenantId, budget, scope }: { tenantId: string; budget: B
             <div className="tile">
               <div className="label">{windowName} budget</div>
               <div className="value">{fmtMoney(st.budget, st.currency)}</div>
-              <div className="sub">{fmtMoney(st.budget_to_date)} to date</div>
+              <div className="sub">
+                {period === 'month' && st.series?.[0] ? `${fmtMoney(st.series[0].budget)} a day · ` : ''}
+                {fmtMoney(st.budget_to_date)} to date
+              </div>
             </div>
             <div className="tile">
               <div className="label">Actual to date</div>
               <div className="value">{fmtMoney(st.actual, st.currency)}</div>
               <div className={`status ${vs.cls}`}>
-                <span aria-hidden>{vs.icon}</span> {vs.text} ({Number(st.variance) > 0 ? '+' : ''}
-                {fmtMoney(st.variance)})
+                <span aria-hidden>{vs.icon}</span> {vs.text} {vs.by}
               </div>
             </div>
             <div className="tile">
@@ -195,7 +196,27 @@ function BudgetDetail({ tenantId, budget, scope }: { tenantId: string; budget: B
               )}
             </div>
           </div>
-          {st.series && st.series.length > 0 && <BudgetChart series={st.series} currency={st.currency} unit={period === 'year' ? 'month' : 'day'} />}
+          {st.series && st.series.length > 0 && (
+            <>
+              <div className="toolbar">
+                <h3 style={{ marginRight: 'auto' }}>{period === 'day' ? 'Today against the budget' : running ? 'Running total against the budget' : `Each ${step} against the budget`}</h3>
+                {period !== 'day' && (
+                  <div className="segmented" role="group" aria-label="Chart shows">
+                    <button aria-pressed={!running} onClick={() => setRunning(false)}>
+                      Per {step}
+                    </button>
+                    <button aria-pressed={running} onClick={() => setRunning(true)}>
+                      Running total
+                    </button>
+                  </div>
+                )}
+              </div>
+              {period !== 'day' && past.length > 0 && (
+                <p className="muted">{`${over} of ${past.length} ${step}s over the ${step === 'day' ? 'daily' : 'monthly'} budget.`}</p>
+              )}
+              <BudgetChart series={running && period !== 'day' ? runningTotals(st.series) : st.series} currency={st.currency} unit={step} />
+            </>
+          )}
           <Breakdown tenantId={tenantId} from={w.from} to={w.to} project={budget.project_id} environment={budget.environment_id ?? undefined} />
         </>
       )}
@@ -203,11 +224,12 @@ function BudgetDetail({ tenantId, budget, scope }: { tenantId: string; budget: B
   )
 }
 
-function NewBudget({ tenantId, projects, envs, currency, onCreated }: { tenantId: string; projects: Project[]; envs: Record<string, Environment[]>; currency?: string; onCreated: (name: string) => void }) {
-  const [open, setOpen] = useState(false)
-  const [project, setProject] = useState('')
-  const [env, setEnv] = useState('')
+function NewBudget({ tenantId, projects, envs, currency, preset, onClose, onCreated }: { tenantId: string; projects: Project[]; envs: Record<string, Environment[]>; currency?: string; preset: Scope | null; onClose: () => void; onCreated: (name: string) => void }) {
+  const [open, setOpen] = useState(preset !== null)
+  const [project, setProject] = useState(preset?.project ?? '')
+  const [env, setEnv] = useState(preset?.env ?? '')
   const [amount, setAmount] = useState('')
+  const [per, setPer] = useState<Per>('day')
   const [year, setYear] = useState(() => String(new Date().getUTCFullYear()))
   const [error, setError] = useState<string | null>(null)
   const errors = useFieldErrors()
@@ -227,14 +249,14 @@ function NewBudget({ tenantId, projects, envs, currency, onCreated }: { tenantId
   const problem = {
     project: project ? null : 'Choose the project this budget is for.',
     year: Number.isInteger(y) && y >= 2000 && y <= 2100 ? null : 'Enter a year between 2000 and 2100, for example 2026.',
-    amount: cleaned === '' ? `Enter the yearly amount in ${unit}, for example 365000.` : !/^\d+(\.\d+)?$/.test(cleaned) ? 'Use digits only, like 365000 or 365000.50. Commas are fine; currency signs and letters are not.' : Number(cleaned) <= 0 ? 'The amount must be more than zero.' : null,
+    amount: cleaned === '' ? `Enter the amount in ${unit}, for example ${per === 'day' ? '30' : '10950'}.` : !/^\d+(\.\d+)?$/.test(cleaned) ? 'Use digits only, like 30 or 30.50. Commas are fine; currency signs and letters are not.' : Number(cleaned) <= 0 ? 'The amount must be more than zero.' : null,
   }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     if (!errors.attempt(problem, e)) return
     try {
-      await finops.createBudget(tenantId, { project_id: project, ...(env ? { environment_id: env } : {}), name, year: y, amount: cleaned })
+      await finops.createBudget(tenantId, { project_id: project, ...(env ? { environment_id: env } : {}), name, year: y, amount: yearlyAmount(Number(cleaned), per, y) })
       setOpen(false)
       onCreated(name)
     } catch (err) {
@@ -271,16 +293,14 @@ function NewBudget({ tenantId, projects, envs, currency, onCreated }: { tenantId
       <Field label="Year" help="The calendar year the budget covers, 1 January to 31 December. Budgets are yearly; Keel shows them by day, month or year." error={errors.shows('year') ? problem.year : null}>
         {(f) => <input {...f} type="number" inputMode="numeric" value={year} min={2000} max={2100} onChange={(e) => setYear(e.target.value)} onBlur={() => errors.leave('year')} />}
       </Field>
-      <Field label={`Yearly amount (${currency ?? 'organisation currency'})`} help={`The total you plan to spend in the year, in ${unit}, for example 365000. Spend from every cloud is converted to this currency.`} error={errors.shows('amount') ? problem.amount : null}>
-        {(f) => <input {...f} required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} onBlur={() => errors.leave('amount')} placeholder="365000" />}
-      </Field>
+      <AmountField value={amount} per={per} year={y} currency={currency} autoFocus={preset !== null} error={errors.shows('amount') ? problem.amount : null} onChange={setAmount} onPer={setPer} onBlur={() => errors.leave('amount')} />
       {p && <p className="help">It will be named “{name}”.</p>}
       <FormStatus error={error} />
       <div className="actions">
         <button className="primary" type="submit">
           Create budget
         </button>
-        <button className="secondary" type="button" onClick={() => setOpen(false)}>
+        <button className="secondary" type="button" onClick={() => (setOpen(false), onClose())}>
           Cancel
         </button>
       </div>

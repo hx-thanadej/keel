@@ -142,7 +142,7 @@ describe('axe finds no serious or critical violation', () => {
     window.location.hash = '#/t/tat/budgets'
     render(<App />)
     await userEvent.click(await screen.findByRole('button', { name: 'Show table' }))
-    expect(await screen.findByRole('table')).toBeTruthy()
+    expect(await screen.findByRole('table', { name: /Actual spend versus budget/ })).toBeTruthy()
     expect(await violations()).toEqual([])
     expect(structure()).toEqual([])
   })
