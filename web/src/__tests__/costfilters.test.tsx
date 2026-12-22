@@ -34,8 +34,7 @@ describe('the Costs filters', () => {
   it('opens on the last 30 days, ending yesterday, and shows the server’s exact total', async () => {
     const calls = serve()
     render(<CostsView tenantId={tat} />)
-    expect((await screen.findByLabelText<HTMLInputElement>('From')).value).toBe('2026-11-22')
-    expect(screen.getByLabelText<HTMLInputElement>('To').value).toBe('2026-12-21')
+    expect((await screen.findByRole('button', { name: /^Date range/ })).textContent).toContain('2026-11-22 ~ 2026-12-21')
     const summary = await screen.findByRole('group', { name: 'Summary' })
     expect(await within(summary).findByText('55.00 USD')).toBeTruthy()
     const q = asked(calls)[0]
@@ -58,6 +57,71 @@ describe('the Costs filters', () => {
     await waitFor(() => expect(asked(calls).some((q) => q.get('granularity') === 'month' && q.get('from') === '2026-07-01' && q.get('to') === '2027-01-01')).toBe(true))
     await userEvent.selectOptions(period, 'compare')
     expect(await screen.findByRole('heading', { name: 'Months compared' })).toBeTruthy()
+  })
+})
+
+describe('the date range picker', () => {
+  const field = () => screen.getByRole('button', { name: /^Date range/ })
+  const open = async () => {
+    serve()
+    render(<CostsView tenantId={tat} />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Date range/ }))
+    return screen.getByRole('dialog', { name: 'Choose a date range' })
+  }
+  const day = (name: string) => screen.getByRole('button', { name })
+
+  it('shows two months, with the range marked and the days not yet billed greyed out', async () => {
+    const dialog = await open()
+    expect(within(dialog).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['November 2026', 'December 2026'])
+    expect(day('22 November 2026').getAttribute('aria-pressed')).toBe('true')
+    expect(day('21 November 2026').getAttribute('aria-pressed')).toBe('false')
+    expect((day('22 December 2026') as HTMLButtonElement).disabled).toBe(true)
+    expect((within(dialog).getByRole('button', { name: 'Later' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(dialog.textContent).toContain('The maximum time span is 12 months.')
+  })
+
+  it('takes a first and a last day in either order, then closes', async () => {
+    await open()
+    await userEvent.click(day('10 December 2026'))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    await userEvent.click(day('3 December 2026'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(field().textContent).toContain('2026-12-03 ~ 2026-12-10')
+  })
+
+  it('offers the last 7, 14 and 30 days', async () => {
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Last 7 days' }))
+    expect(field().textContent).toContain('2026-12-15 ~ 2026-12-21')
+  })
+
+  it('moves by keyboard, and Escape returns to the field unchanged', async () => {
+    await open()
+    expect(document.activeElement).toBe(day('21 December 2026'))
+    await userEvent.keyboard('{ArrowUp}{ArrowLeft}')
+    expect(document.activeElement).toBe(day('13 December 2026'))
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(field())
+    expect(field().textContent).toContain('2026-11-22 ~ 2026-12-21')
+  })
+
+  it('does not reach further than twelve months from the first day picked', async () => {
+    const dialog = await open()
+    await userEvent.click(day('5 December 2026'))
+    for (let i = 0; i < 12; i++) await userEvent.click(within(dialog).getByRole('button', { name: 'Earlier' }))
+    expect((day('5 December 2025') as HTMLButtonElement).disabled).toBe(true)
+    expect((day('6 December 2025') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('picks months from two years in the monthly view', async () => {
+    serve()
+    render(<CostsView tenantId={tat} />)
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Period' }), 'monthly')
+    await userEvent.click(field())
+    await userEvent.click(screen.getByRole('button', { name: 'February 2026' }))
+    await userEvent.click(screen.getByRole('button', { name: 'April 2026' }))
+    expect(field().textContent).toContain('2026-02 ~ 2026-04')
   })
 })
 

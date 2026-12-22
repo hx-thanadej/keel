@@ -3,6 +3,7 @@ import { TableRegion } from './TableRegion'
 import { finops, type BreakdownRow, type CostSeries, type DailyCost, type Granularity, type SeriesBy } from './api'
 import { money } from './fmt'
 import { CostChart, type Bar } from './CostChart'
+import { RangePicker } from './RangePicker'
 import { apiRange, previousRange, rangeFor, type Mode } from './costRange'
 import { Breakdown } from './Breakdown'
 import { providerName } from './labels'
@@ -26,7 +27,8 @@ const categories: [SeriesBy, string][] = [
 /** Read-only cost view: spend over a range, by day or month and category, and by Project × Environment, with CSV export. */
 export function CostsView({ tenantId }: { tenantId: string }) {
   const [mode, setMode] = useState<Mode>('daily')
-  const [range, setRange] = useState(() => rangeFor('daily', new Date()))
+  const [today] = useState(() => new Date())
+  const [range, setRange] = useState(() => rangeFor('daily', today))
   const [by, setBy] = useState<SeriesBy>('none')
   const [chart, setChart] = useState<{ series: CostSeries; by: SeriesBy; mode: Mode } | null>(null)
   const [chartError, setChartError] = useState<string | null>(null)
@@ -38,15 +40,13 @@ export function CostsView({ tenantId }: { tenantId: string }) {
   const granularity: Granularity = mode === 'daily' ? 'day' : 'month'
   const { from, to } = apiRange(mode, range)
   const previousFrom = previousRange(mode, range).from
-  const backwards = range.from > range.to
   const pickMode = (next: Mode) => {
     setMode(next)
-    setRange(rangeFor(next, new Date()))
+    setRange(rangeFor(next, today))
   }
 
   // The accounts that spent in this range, for the filter. Without them the page still works, unfiltered.
   useEffect(() => {
-    if (backwards) return
     let stale = false
     finops
       .breakdown(tenantId, { from, to, by: 'account', limit: 200 })
@@ -55,10 +55,9 @@ export function CostsView({ tenantId }: { tenantId: string }) {
     return () => {
       stale = true
     }
-  }, [tenantId, from, to, backwards])
+  }, [tenantId, from, to])
 
   useEffect(() => {
-    if (backwards) return
     let stale = false
     finops
       .daily(tenantId, from, to, account)
@@ -67,11 +66,10 @@ export function CostsView({ tenantId }: { tenantId: string }) {
     return () => {
       stale = true
     }
-  }, [tenantId, from, to, account, backwards])
+  }, [tenantId, from, to, account])
 
   // The same length of time just before, only for the comparison figure.
   useEffect(() => {
-    if (backwards) return
     let stale = false
     finops
       .daily(tenantId, previousFrom, from, account)
@@ -80,11 +78,10 @@ export function CostsView({ tenantId }: { tenantId: string }) {
     return () => {
       stale = true
     }
-  }, [tenantId, previousFrom, from, account, backwards])
+  }, [tenantId, previousFrom, from, account])
 
   // The chart: by day or month, split by the chosen category. The server sums it exactly, in the organisation's currency.
   useEffect(() => {
-    if (backwards) return
     let stale = false
     finops
       .series(tenantId, { from, to, granularity, by, account })
@@ -93,7 +90,7 @@ export function CostsView({ tenantId }: { tenantId: string }) {
     return () => {
       stale = true
     }
-  }, [tenantId, from, to, granularity, by, account, mode, backwards])
+  }, [tenantId, from, to, granularity, by, account, mode])
 
   // The summary figures add amounts up, so they are shown only when the range is in a single currency.
   const summary = useMemo(() => {
@@ -132,9 +129,8 @@ export function CostsView({ tenantId }: { tenantId: string }) {
             </option>
           ))}
         </select>
-        <input type={granularity === 'day' ? 'date' : 'month'} aria-label="From" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange({ ...range, from: e.target.value })} />
-        <span aria-hidden="true">~</span>
-        <input type={granularity === 'day' ? 'date' : 'month'} aria-label="To" value={range.to} min={range.from} onChange={(e) => e.target.value && setRange({ ...range, to: e.target.value })} />
+        {/* Keyed by period, so switching between days and months starts the calendars afresh. */}
+        <RangePicker key={mode} unit={granularity} value={range} max={rangeFor(mode, today).to} onChange={setRange} />
         <label>
           Categorize by{' '}
           <select value={by} onChange={(e) => setBy(e.target.value as SeriesBy)}>
@@ -161,11 +157,6 @@ export function CostsView({ tenantId }: { tenantId: string }) {
           Download CSV
         </a>
       </div>
-      {backwards && (
-        <p className="notice error" role="alert">
-          The first date is after the last one.
-        </p>
-      )}
       {error && (
         <p className="notice error" role="alert">
           {error}

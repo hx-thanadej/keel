@@ -31,3 +31,9 @@ export function previousRange(mode: Mode, r: Range): Range {
   const [ty, tm] = to.split('-').map(Number)
   return { from: `${month(fy, fm - 1 - ((ty - fy) * 12 + tm - fm))}-01`, to: from }
 }
+
+/** A day ("2026-12-21") or month ("2026-12") moved by a number of its own steps. */
+export function addSteps(unit: 'day' | 'month', value: string, by: number): string {
+  const [y, m, d] = value.split('-').map(Number)
+  return unit === 'day' ? day(new Date(Date.UTC(y, m - 1, d + by))) : month(y, m - 1 + by)
+}
