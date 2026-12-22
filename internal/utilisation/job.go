@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -26,8 +24,9 @@ type Cluster struct {
 type Job struct {
 	Store    Store
 	Clusters []Cluster
-	// CVM returns a collector for a member account (nil = skip CVM).
-	CVM func(account string) (*TencentCVM, error)
+	// CVM returns a collector for a member account (nil = skip CVM), Instances the instances running there.
+	CVM       func(account string) (*TencentCVM, error)
+	Instances func(ctx context.Context, account string) ([]string, error)
 }
 
 type scope struct {
@@ -44,7 +43,7 @@ func (j Job) Run(ctx context.Context, day time.Time) error {
 			errs = append(errs, fmt.Errorf("cluster %s: %w", c.Prometheus.Cluster, err))
 		}
 	}
-	if j.CVM != nil {
+	if j.CVM != nil && j.Instances != nil {
 		if err := j.cvm(ctx, day); err != nil {
 			errs = append(errs, err)
 		}
@@ -129,90 +128,69 @@ func (j Job) cluster(ctx context.Context, c Cluster, day time.Time) error {
 	return nil
 }
 
-// cvm collects every CVM instance that appeared in a Tenant's cost facts in
-// the last 7 days, per member account.
+// cvm collects every CVM instance each platform-owned account is running, listed from the account itself: not every
+// bill names its resources. Client-owned accounts are read through the client's role (#182), never Keel's member role.
 func (j Job) cvm(ctx context.Context, day time.Time) error {
-	rows, err := j.Store.Store.AppPool().Query(ctx, `SELECT t::text FROM tenant_ids() AS t`)
-	if err != nil {
-		return err
-	}
-	tenants, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	var errs []error
-	for _, t := range tenants {
-		type inst struct {
-			id, account  string
+	return j.Store.Store.EachTenant(ctx, func(t string) error {
+		type account struct {
+			id           string
 			project, env *string
 		}
-		var insts []inst
-		err := j.Store.Store.InTenant(ctx, t, func(tx pgx.Tx) error {
-			rows, err := tx.Query(ctx, `SELECT DISTINCT resource_id, sub_account_id, project_id::text, environment_id::text FROM cost_facts
-				WHERE current AND provider = 'tencent' AND service_name = 'Cloud Virtual Machine' AND resource_id LIKE 'ins-%'
-				  AND charge_period_start >= $1::date - 7 AND charge_period_start < $1::date + 1`, day)
+		var accounts []account
+		if err := j.Store.Store.InTenant(ctx, t, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT a.external_id, e.project_id::text, e.id::text FROM cloud_accounts a
+				LEFT JOIN environments e ON e.id = a.environment_id WHERE a.provider = 'tencent' AND a.archived_at IS NULL ORDER BY a.external_id`)
 			if err != nil {
 				return err
 			}
-			for rows.Next() {
-				var x inst
-				if err := rows.Scan(&x.id, &x.account, &x.project, &x.env); err != nil {
-					rows.Close()
-					return err
-				}
-				insts = append(insts, x)
-			}
-			rows.Close()
-			return nil
-		})
+			accounts, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (account, error) {
+				var a account
+				err := r.Scan(&a.id, &a.project, &a.env)
+				return a, err
+			})
+			return err
+		}); err != nil {
+			return err
+		}
+		ids := make([]string, len(accounts))
+		for i, a := range accounts {
+			ids[i] = a.id
+		}
+		clients, err := catalog.ClientOwned(ctx, j.Store.Store, "tencent", ids)
 		if err != nil {
-			errs = append(errs, err)
-			continue
+			return err
 		}
-		byAcct := map[string][]inst{}
-		for _, x := range insts {
-			byAcct[x.account] = append(byAcct[x.account], x)
-		}
-		clients, err := catalog.ClientOwned(ctx, j.Store.Store, "tencent", slices.Collect(maps.Keys(byAcct)))
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		for acct := range clients {
-			delete(byAcct, acct) // read through the client's role (#182), never Keel's member role
-		}
-		for acct, xs := range byAcct {
-			col, err := j.CVM(acct)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("account %s: %w", acct, err))
+		var errs []error
+		for _, a := range accounts {
+			if clients[a.id] {
 				continue
 			}
-			ids := make([]string, len(xs))
-			scopeOf := map[string]inst{}
-			for i, x := range xs {
-				ids[i] = x.id
-				scopeOf[x.id] = x
-			}
-			sums, err := col.Day(ctx, ids, day)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("account %s: %w", acct, err))
-				continue
-			}
-			byScope := map[string][]Summary{}
-			for _, s := range sums {
-				x := scopeOf[s.ResourceID]
-				k := deref(x.project) + "|" + deref(x.env)
-				byScope[k] = append(byScope[k], s)
-			}
-			for _, ss := range byScope {
-				x := scopeOf[ss[0].ResourceID]
-				if err := j.Store.Save(ctx, t, x.project, x.env, ss); err != nil {
-					errs = append(errs, err)
-				}
+			if err := j.account(ctx, t, a.id, a.project, a.env, day); err != nil {
+				errs = append(errs, fmt.Errorf("account %s: %w", a.id, err))
 			}
 		}
+		return errors.Join(errs...)
+	})
+}
+
+// account saves one account's instances' usage for day.
+func (j Job) account(ctx context.Context, tenant, account string, project, env *string, day time.Time) error {
+	ids, err := j.Instances(ctx, account)
+	if err != nil || len(ids) == 0 {
+		return err
 	}
-	return errors.Join(errs...)
+	col, err := j.CVM(account)
+	if err != nil {
+		return err
+	}
+	sums, err := col.Day(ctx, ids, day)
+	if err != nil {
+		return err
+	}
+	for i := range sums {
+		sums[i].Account = account
+	}
+	return j.Store.Save(ctx, tenant, project, env, sums)
 }
 
 func deref(s *string) string {

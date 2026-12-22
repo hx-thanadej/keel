@@ -81,7 +81,9 @@ func startUtilisation(ctx context.Context, st *store.Store, prs *apply.Applier, 
 		}
 	}
 	if role := os.Getenv("KEEL_TENCENT_MEMBER_ROLE"); role != "" {
-		job.CVM = tencentCVMUtilisation(st, tencentCredentials(st), role, envOr("KEEL_TENCENT_REGION", "ap-bangkok"), "")
+		region, base := envOr("KEEL_TENCENT_REGION", "ap-bangkok"), tencentCredentials(st)
+		job.CVM = tencentCVMUtilisation(st, base, role, region, "")
+		job.Instances = tencentInstances(st, base, role, region, "")
 	}
 	if len(job.Clusters) == 0 && job.CVM == nil && os.Getenv("KEEL_AWS_COH") != "1" {
 		return nil // nothing to collect and no recommender to import from
@@ -212,6 +214,22 @@ func tencentCVMUtilisation(st *store.Store, base common.Provider, role, region, 
 			return nil, err
 		}
 		return &utilisation.TencentCVM{API: api}, nil
+	}
+}
+
+// tencentInstances lists a member account's instances through Keel's member role there. stsEndpoint overrides the STS
+// host, for tests.
+func tencentInstances(st *store.Store, base common.Provider, role, region, stsEndpoint string) func(context.Context, string) ([]string, error) {
+	return func(ctx context.Context, account string) ([]string, error) {
+		creds, err := keelRole(st, base, account, role, region, stsEndpoint)
+		if err != nil {
+			return nil, err
+		}
+		api, err := tencent.NewCVM(region, creds, "")
+		if err != nil {
+			return nil, err
+		}
+		return tencent.Inventory{API: api}.List(ctx)
 	}
 }
 

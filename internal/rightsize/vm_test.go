@@ -135,3 +135,35 @@ func TestVMEngineBusyInstanceUntouched(t *testing.T) {
 		t.Fatalf("busy %+v", res)
 	}
 }
+
+// With a bill that names no resources there is no cost per server: advice is priced from the catalogue, and says so.
+func TestVMEngineUsesListPricesWhenTheBillNamesNoServer(t *testing.T) {
+	w := k8sWorld(t)
+	ctx := context.Background()
+	var sums []utilisation.Summary
+	for i := 1; i <= 35; i++ {
+		d := asOf.AddDate(0, 0, -i)
+		sums = append(sums, utilisation.Summary{Provider: "tencent", ResourceID: "ins-app1", ResourceType: "vm", Metric: "cpu_pct", Day: d, P95: 10, Max: 15, Samples: 1440, Account: "prod-uin"},
+			utilisation.Summary{Provider: "tencent", ResourceID: "ins-app1", ResourceType: "vm", Metric: "memory_pct", Day: d, P95: 18, Max: 20, Samples: 1440, Account: "prod-uin"})
+	}
+	must(t, (utilisation.Store{Store: w.s}).Save(ctx, w.tat, &w.project, &w.prod, sums))
+	e := vmEngine(w)
+	res, err := e.Run(ctx)
+	must(t, err)
+	recs, err := e.Service.List(ctx, w.tat, rightsize.Filter{State: "open"})
+	must(t, err)
+	if len(recs) != 1 {
+		t.Fatalf("result %+v, %d recommendations", res, len(recs))
+	}
+	// (0.20 − 0.045) USD an hour × 730 hours.
+	if r := recs[0]; r.MonthlySavings != "113.15" || r.Currency != "USD" || r.SavingsBasis != "list" || r.AccountID != "prod-uin" {
+		t.Fatalf("saving %s %s basis %s account %s", r.MonthlySavings, r.Currency, r.SavingsBasis, r.AccountID)
+	}
+	var title string
+	must(t, w.s.InTenant(ctx, w.tat, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT title FROM findings WHERE kind = 'rightsizing'`).Scan(&title)
+	}))
+	if title != "Resize ins-app1: save about 113.15 USD/month at list price" {
+		t.Errorf("title %q", title)
+	}
+}

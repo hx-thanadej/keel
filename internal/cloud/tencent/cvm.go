@@ -73,6 +73,31 @@ func CatalogFromQuota(r *cvm.DescribeZoneInstanceConfigInfosResponseParams) []ri
 // Inventory reads current instance types in one account.
 type Inventory struct{ API CVMAPI }
 
+// List names every instance in the account's region.
+func (i Inventory) List(ctx context.Context) ([]string, error) {
+	var out []string
+	limit := int64(100)
+	for off := int64(0); ; off += limit {
+		req := cvm.NewDescribeInstancesRequest()
+		req.Offset, req.Limit = &off, &limit
+		res, err := i.API.DescribeInstancesWithContext(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("DescribeInstances: %w", err)
+		}
+		if res.Response == nil {
+			return out, nil
+		}
+		for _, in := range res.Response.InstanceSet {
+			if in != nil && in.InstanceId != nil {
+				out = append(out, *in.InstanceId)
+			}
+		}
+		if int64(len(res.Response.InstanceSet)) < limit {
+			return out, nil
+		}
+	}
+}
+
 // InstanceTypes implements rightsize.Inventory (100 ids per call).
 func (i Inventory) InstanceTypes(ctx context.Context, _ string, ids []string) (map[string]string, error) {
 	out := map[string]string{}

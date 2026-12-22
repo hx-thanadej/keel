@@ -47,6 +47,8 @@ type VMEngine struct {
 }
 
 const (
+	hoursPerMonth    = 730
+	listCurrency     = "USD" // what Tencent's international site quotes
 	vmLookback       = 35
 	vmProdHistory    = 32
 	vmTargetCPU      = 0.7 // size so that p95 CPU lands at ≤70%
@@ -133,17 +135,17 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 		for _, id := range ids {
 			prod[id] = true
 		}
-		rows, err = tx.Query(ctx, `SELECT resource_id, metric, day, p95, max, project_id::text, environment_id::text FROM utilisation_daily
+		rows, err = tx.Query(ctx, `SELECT resource_id, metric, day, p95, max, project_id::text, environment_id::text, coalesce(labels->>'account', '') FROM utilisation_daily
 			WHERE provider = 'tencent' AND resource_type = 'vm' AND day >= $1 AND day < $2`, from, asOf)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
-			var id, metric string
+			var id, metric, ran string
 			var day time.Time
 			var p95, mx float64
 			var project, env *string
-			if err := rows.Scan(&id, &metric, &day, &p95, &mx, &project, &env); err != nil {
+			if err := rows.Scan(&id, &metric, &day, &p95, &mx, &project, &env, &ran); err != nil {
 				rows.Close()
 				return err
 			}
@@ -153,6 +155,9 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 				uses[id] = u
 			}
 			u.project, u.env = project, env
+			if ran != "" {
+				u.account = ran
+			}
 			switch metric {
 			case "cpu_pct":
 				u.days[day] = true
@@ -176,7 +181,7 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 			if daily != nil {
 				u.monthlyEffective = *daily * 30
 			}
-			if account != nil {
+			if account != nil && u.account == "" {
 				u.account = *account
 			}
 		}
@@ -237,9 +242,6 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 		case u.env != nil && prod[*u.env] && days < vmProdHistory:
 			res.Skipped["low_confidence_prod"]++
 			continue
-		case u.monthlyEffective <= 0:
-			res.Skipped["no_cost"]++
-			continue
 		}
 		needCPU := cur.CPU * u.cpuP95 / 100 / vmTargetCPU
 		needMem := cur.MemoryGiB // unmeasured memory: never shrink it
@@ -267,11 +269,18 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 		if best.Family != cur.Family {
 			action = "change_family"
 		}
-		saving := u.monthlyEffective * (1 - best.HourlyPrice/cur.HourlyPrice)
+		// Priced from what the bill says the server costs; a bill that names no server leaves the list price.
+		cost, basis, paidIn := u.monthlyEffective, "effective", currency
+		method := "cheapest type covering p95 CPU at 70% and max memory × 1.15; savings = effective cost × price ratio"
+		if cost <= 0 {
+			cost, basis, paidIn = cur.HourlyPrice*hoursPerMonth, "list", listCurrency
+			method = "cheapest type covering p95 CPU at 70% and max memory × 1.15; savings = pay-as-you-go list price difference, as the bill does not name this server: discounts are not counted"
+		}
+		saving := cost * (1 - best.HourlyPrice/cur.HourlyPrice)
 		span := float64(vmLookback)
 		evidence := map[string]any{"lookback_days": days, "cpu_p95_max_pct": u.cpuP95, "needed_vcpu": math.Round(needCPU*100) / 100,
 			"needed_memory_gib": math.Round(needMem*100) / 100, "memory_measured": u.memMeasured, "target_cpu_pct": vmTargetCPU * 100,
-			"current_monthly_effective": fmt.Sprintf("%.2f", u.monthlyEffective), "method": "cheapest type covering p95 CPU at 70% and max memory × 1.15; savings = effective cost × price ratio"}
+			"current_monthly_" + basis: fmt.Sprintf("%.2f", cost), "method": method}
 		if u.memMeasured {
 			evidence["memory_max_pct"] = u.memMax
 		}
@@ -279,7 +288,7 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 			ProjectID: u.project, EnvironmentID: u.env, Action: action,
 			Current:     map[string]any{"instance_type": cur.Name, "vcpu": cur.CPU, "memory_gib": cur.MemoryGiB},
 			Recommended: map[string]any{"instance_type": best.Name, "vcpu": best.CPU, "memory_gib": best.MemoryGiB},
-			Evidence:    evidence, MonthlySavings: new(big.Rat).SetFloat64(saving).FloatString(2), Currency: currency, SavingsBasis: "effective",
+			Evidence:    evidence, MonthlySavings: new(big.Rat).SetFloat64(saving).FloatString(2), Currency: paidIn, SavingsBasis: basis,
 			Confidence: math.Round(math.Min(1, float64(days)/span)*100) / 100,
 			Risk:       map[string]any{"performance": "medium", "restart": true, "reversible": true, "migration_effort": map[bool]string{true: "medium", false: "low"}[action == "change_family"]}}
 		recs = append(recs, r)

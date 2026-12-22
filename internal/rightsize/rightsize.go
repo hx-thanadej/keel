@@ -189,7 +189,7 @@ func (s Service) Upsert(ctx context.Context, tenant string, r Recommendation) (R
 				return err
 			}
 		}
-		title := fmt.Sprintf("%s %s: save about %s %s/month", actionVerb(r.Action), r.ResourceID, r.MonthlySavings, r.Currency)
+		title := recommendationTitle(r)
 		var findingID string
 		if err := tx.QueryRow(ctx, `INSERT INTO findings (tenant_id, kind, fingerprint, severity, title, detail, project_id, environment_id, owner_team_id, first_seen_at)
 			VALUES ($1, 'rightsizing', $2, $3, $4, $5, $6, $7, (SELECT team_id FROM projects WHERE id = $6), $8) RETURNING id::text`,
@@ -210,6 +210,20 @@ func (s Service) Upsert(ctx context.Context, tenant string, r Recommendation) (R
 		return record(ctx, tx, tenant, out.ID, activity.RecommendationRaised, "RaiseRecommendation", activity.Create, keelActor, title)
 	})
 	return out, changed, err
+}
+
+// recommendationTitle says what to do and what it saves, without claiming more than is known: a saving from list
+// prices says so, and one that could not be priced is not shown as zero.
+func recommendationTitle(r Recommendation) string {
+	title := fmt.Sprintf("%s %s", actionVerb(r.Action), r.ResourceID)
+	if v, ok := new(big.Rat).SetString(r.MonthlySavings); !ok || v.Sign() == 0 {
+		return title + ": saving not known"
+	}
+	title += fmt.Sprintf(": save about %s %s/month", r.MonthlySavings, r.Currency)
+	if r.SavingsBasis == "list" {
+		title += " at list price"
+	}
+	return title
 }
 
 // Accept marks advice to be applied (#74 turns it into a pull request).
