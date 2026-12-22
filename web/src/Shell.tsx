@@ -16,12 +16,16 @@ import { ConnectionsView } from './ConnectionsView'
 
 import { setTheme, storedTheme, themes, type Theme } from './theme'
 import { GettingStarted } from './GettingStarted'
+import { Icon } from './Icon'
+import { Jump } from './Jump'
+import { storedRail, storeRail } from './rail'
 import { groups, parseRoute, routeHref, tabLabel, useHash, type Tab } from './nav'
 
 export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => void }) {
   const [tenants, setTenants] = useState<Tenant[]>([])
   const [menuOpen, setMenuOpen] = useState(false)
   const [theme, setThemeState] = useState<Theme>(storedTheme)
+  const [rail, setRail] = useState(storedRail)
   const menuButton = useRef<HTMLButtonElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const route = parseRoute(useHash())
@@ -56,13 +60,24 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
     if (refocus) menuButton.current?.focus()
   }
 
+  const destinations = [
+    ...groups.flatMap((g) => g.pages.filter(([id]) => visible(id)).map(([id, name]) => ({ label: name, hint: g.name, href: href(id) }))),
+    ...tenants.map((t) => ({ label: t.name, hint: 'Organisation', href: routeHref({ tenant: t.slug, tab: active }) })),
+  ]
+
   return (
-    <div className="shell" onKeyDown={(e) => e.key === 'Escape' && menuOpen && closeMenu(true)}>
+    <div className={`shell${rail ? ' rail' : ''}`} onKeyDown={(e) => e.key === 'Escape' && menuOpen && closeMenu(true)}>
       <button type="button" className="skip" onClick={() => mainRef.current?.focus()}>
         Skip to page content
       </button>
       <header>
-        <strong>Keel</strong>
+        <strong className="brand">
+          <span className="brand-mark">
+            <Icon name="brand" />
+          </span>
+          Keel
+        </strong>
+        {current && <Jump destinations={destinations} />}
         <span className="who" title={me.subject}>
           {actorName(me.subject)}
           {me.mfa ? ' · MFA' : ''}
@@ -92,49 +107,69 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
         <span aria-hidden="true">☰ </span>Menu <span className="menu-here">· {tabLabel(active)}</span>
       </button>
       <div id="site-nav" className={`sidebar${menuOpen ? ' open' : ''}`}>
-        <nav aria-label="Tenants">
-          <p className="nav-group-name" aria-hidden="true">
-            Organisation
-          </p>
-          {tenants.length === 0 && <p className="muted">No organisations available.</p>}
-          <ul>
-            {tenants.map((t) => (
-              <li key={t.id}>
-                <a href={routeHref({ tenant: t.slug, tab: active })} aria-current={t.id === current?.id ? 'true' : undefined} onClick={() => closeMenu(false)}>
-                  {t.name}
-                  {t.is_home && <span className="badge">home</span>}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        {current && (
-          <nav aria-label="Pages">
-            {groups.map((g) => (
-              <div key={g.name} role="group" aria-label={g.name} className="nav-group">
-                <p className="nav-group-name" aria-hidden="true">
-                  {g.name}
-                </p>
-                <ul>
-                  {g.pages
-                    .filter(([id]) => visible(id))
-                    .map(([id, name]) => (
-                      <li key={id}>
-                        <a href={href(id)} aria-current={active === id ? 'page' : undefined} onClick={() => closeMenu(false)}>
-                          {name}
-                        </a>
-                      </li>
-                    ))}
-                </ul>
-              </div>
-            ))}
+        {/* Stays in view while the page scrolls, so the menu and its collapse button are never below the fold. */}
+        <div className="sidebar-inner">
+          <nav aria-label="Tenants">
+            <p className="nav-group-name" aria-hidden="true">
+              Organisation
+            </p>
+            {tenants.length === 0 && <p className="muted">No organisations available.</p>}
+            <ul>
+              {tenants.map((t) => (
+                <li key={t.id}>
+                  <a href={routeHref({ tenant: t.slug, tab: active })} aria-current={t.id === current?.id ? 'true' : undefined} data-initial={t.name.charAt(0)} title={t.name} onClick={() => closeMenu(false)}>
+                    <span className="nav-label">{t.name}</span>
+                    {t.is_home && <span className="badge">home</span>}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </nav>
-        )}
+          {current && (
+            <nav aria-label="Pages">
+              {groups.map((g) => (
+                <div key={g.name} role="group" aria-label={g.name} className="nav-group">
+                  <p className="nav-group-name" aria-hidden="true">
+                    {g.name}
+                  </p>
+                  <ul>
+                    {g.pages
+                      .filter(([id]) => visible(id))
+                      .map(([id, name]) => (
+                        <li key={id}>
+                          <a href={href(id)} aria-current={active === id ? 'page' : undefined} title={name} onClick={() => closeMenu(false)}>
+                            <Icon name={id} />
+                            <span className="nav-label">{name}</span>
+                          </a>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              ))}
+            </nav>
+          )}
+          <button
+            type="button"
+            className="rail-toggle"
+            aria-pressed={rail}
+            title={rail ? 'Expand menu' : 'Collapse menu'}
+            onClick={() => {
+              storeRail(!rail)
+              setRail(!rail)
+            }}
+          >
+            <Icon name="collapse" />
+            <span className="nav-label">Collapse menu</span>
+          </button>
+        </div>
       </div>
       <main id="main" ref={mainRef} tabIndex={-1}>
         {current && (
           <>
-            <h1>{current.name}</h1>
+            <div className="page-head">
+              <h1>{current.name}</h1>
+              <p className="page-title">{tabLabel(active)}</p>
+            </div>
             {active === 'budgets' && (
               <>
                 <GettingStarted key={`setup-${current.id}`} tenantId={current.id} tenantSlug={current.slug} canManageConnections={showConnections} />

@@ -263,7 +263,7 @@ describe('a status payload Keel cannot read stays inside its panel', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     render(<CostsView tenantId={tenant} />)
     expect(await screen.findByText(fallback)).toBeTruthy()
-    expect(screen.getByLabelText('Month')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Date range/ })).toBeTruthy()
   })
 
   it('Connections keeps its page', async () => {

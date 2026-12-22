@@ -169,7 +169,7 @@ describe('finops screens', () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Costs' }))
     const link = (await screen.findByRole('link', { name: 'Download CSV' })) as HTMLAnchorElement
-    expect(link.getAttribute('href')).toMatch(new RegExp(`^/v1/tenants/${tat}/costs/daily\\?from=\\d{4}-\\d{2}-01&to=.*&format=csv$`))
+    expect(link.getAttribute('href')).toMatch(new RegExp(`^/v1/tenants/${tat}/costs/daily\\?from=\\d{4}-\\d{2}-\\d{2}&to=.*&format=csv$`))
     expect(await screen.findByText('tat-crm · prod · Tencent')).toBeTruthy()
   })
 

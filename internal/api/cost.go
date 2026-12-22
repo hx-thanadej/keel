@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/csv"
 	"errors"
 	"io"
@@ -100,8 +101,8 @@ func mountCost(mux Mux, a auth.Authenticator, d CostDeps) {
 		if by == "" {
 			by = "service"
 		}
-		if by != "service" && by != "resource" && by != "account" {
-			return errors.Join(catalog.ErrInvalid, errors.New("by is service, resource or account"))
+		if by != "service" && by != "subproduct" && by != "region" && by != "resource" && by != "account" {
+			return errors.Join(catalog.ErrInvalid, errors.New("by is service, subproduct, region, resource or account"))
 		}
 		f := cost.DailyFilter{From: from, To: to, ProjectID: q.Get("project"), EnvironmentID: q.Get("environment"), Account: q.Get("account")}
 		for _, id := range []string{f.ProjectID, f.EnvironmentID} {
@@ -115,6 +116,40 @@ func mountCost(mux Mux, a auth.Authenticator, d CostDeps) {
 			return err
 		}
 		writeJSON(w, http.StatusOK, items(rows))
+		return nil
+	}))
+	// Spend per day or month split by a category, for the cost explorer view.
+	mux.Handle("GET /v1/tenants/{tenant}/costs/series", authed(a, t, func(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+		tenant := r.PathValue("tenant")
+		if err := d.allow(r, p, "cost.read", tenant); err != nil {
+			return err
+		}
+		from, to, err := dayRange(r)
+		if err != nil {
+			return err
+		}
+		q := r.URL.Query()
+		granularity, by := cmp.Or(q.Get("granularity"), "day"), cmp.Or(q.Get("by"), "none")
+		if granularity != "day" && granularity != "month" {
+			return errors.Join(catalog.ErrInvalid, errors.New("granularity is day or month"))
+		}
+		if _, ok := cost.SeriesBy[by]; !ok {
+			return errors.Join(catalog.ErrInvalid, errors.New("by is none, service, subproduct, region, resource, account, project, environment or provider"))
+		}
+		if granularity == "day" && to.Sub(from) > 367*24*time.Hour {
+			return errors.Join(catalog.ErrInvalid, errors.New("by day, the range is at most a year; use months for longer"))
+		}
+		f := cost.DailyFilter{From: from, To: to, ProjectID: q.Get("project"), EnvironmentID: q.Get("environment"), Account: q.Get("account")}
+		for _, id := range []string{f.ProjectID, f.EnvironmentID} {
+			if id != "" && !catalog.ValidID(id) {
+				return errors.Join(catalog.ErrInvalid, errors.New("project and environment must be uuids"))
+			}
+		}
+		out, err := d.Queries.Series(r.Context(), tenant, f, granularity == "month", by)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, out)
 		return nil
 	}))
 	mux.Handle("GET /v1/tenants/{tenant}/bill-sync", authed(a, t, func(w http.ResponseWriter, r *http.Request, p auth.Principal) error {

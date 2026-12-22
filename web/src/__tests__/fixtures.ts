@@ -54,6 +54,13 @@ export const tenantApi: Record<string, (u: URL) => unknown> = {
     budgets: () => ({ items: [{ id: 'b1', project_id: 'p1', environment_id: 'e1', provider: null, name: 'crm-prod 2026', year: 2026, amount: '365000', currency: 'THB', cost_basis: 'effective', thresholds: [{ pct: 80, basis: 'actual' }] }] }),
     'budgets/b1/status': () => status,
     'costs/breakdown': () => ({ items: [{ key: 'cvm', service: 'Cloud Virtual Machine', billed: '1200.00', effective: '1100.00', currency: 'THB' }, { key: 'cos', service: 'Object Storage', billed: '300.00', effective: '300.00', currency: 'THB' }] }),
+    'costs/series': () => ({
+      currency: 'THB',
+      periods: ['2026-10-01', '2026-10-02'],
+      items: [{ key: '200000000000', name: 'a-very-long-account-name-that-has-nowhere-to-break-at-all-0123456789', values: ['100.00', '50.00'], total: '150.00' }, { key: '', name: 'Other', other: true, values: ['1.00', '2.00'], total: '3.00' }],
+      totals: ['101.00', '52.00'],
+      total: '153.00',
+    }),
     'costs/daily': () => ({ items: [{ day: '2026-10-01', project_slug: 'crm', environment_name: 'prod', provider: 'tencent', currency: 'THB', billed: '100.00', effective: '90.00' }] }),
     findings: findingsEndpoint(findings),
     recommendations: () => ({ items: [] }),

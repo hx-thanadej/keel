@@ -91,6 +91,10 @@ export function monthLabel(iso: string, o: { long?: boolean; shortYear?: boolean
 }
 
 /** "3 hours ago" or "in 2 days"; pair it with `exactTime` in a tooltip. */
+/** "2026-12" as "December 2026", and the short name of a month, for calendars. */
+export const monthTitle = (ym: string) => `${MONTHS_LONG[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`
+export const shortMonth = (month: number) => MONTHS[month - 1]
+
 export function relativeTime(iso: string, now = Date.now()): string {
   if (!valid(iso)) return iso
   const s = Math.round((new Date(iso).getTime() - now) / 1000)

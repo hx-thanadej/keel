@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { TableRegion } from './TableRegion'
 import { compactNumber, money, monthLabel } from './fmt'
+import { useWidth } from './useWidth'
 
 type Point = { start: string; budget: string; actual: string }
 
-const W = 640
 const H = 220
 const M = { top: 12, right: 8, bottom: 22, left: 52 }
 
@@ -23,6 +23,7 @@ function niceMax(v: number): number {
 export function BudgetChart({ series, currency, unit }: { series: Point[]; currency: string; unit: 'day' | 'month' }) {
   const [hover, setHover] = useState<number | null>(null)
   const [table, setTable] = useState(false)
+  const [measure, W] = useWidth(640)
   const n = series.length
   const max = niceMax(Math.max(...series.map((p) => Math.max(Number(p.budget), Number(p.actual || 0)))))
   const iw = W - M.left - M.right
@@ -36,7 +37,7 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
     unit === 'day'
       ? monthLabel(p.start, { dayOfMonth: true })
       : monthLabel(p.start, { year: false })
-  const every = unit === 'day' ? 5 : 1
+  const every = Math.max(unit === 'day' ? 5 : 1, Math.ceil(n / Math.max(1, Math.floor(iw / 48))))
   const budgetPath = series.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(i) - band / 2},${y(Number(p.budget))}H${x(i) + band / 2}`).join('')
 
   return (
@@ -75,7 +76,7 @@ export function BudgetChart({ series, currency, unit }: { series: Point[]; curre
         </TableRegion>
       ) : (
         <>
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Actual spend versus budget per ${unit}. Show table lists every value.`} onMouseLeave={() => setHover(null)}>
+          <svg ref={measure} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Actual spend versus budget per ${unit}. Show table lists every value.`} onMouseLeave={() => setHover(null)}>
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={M.left} x2={W - M.right} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--baseline)' : 'var(--gridline)'} strokeWidth={1} vectorEffect="non-scaling-stroke" />

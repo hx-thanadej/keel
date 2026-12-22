@@ -122,6 +122,38 @@ for (const long of [false, true]) {
   }
 }
 
+// ---- 1b. The menu's collapse button sits at the bottom of the window on a long page, before and after scrolling.
+for (const [tab, slug] of pages) {
+  const page = await open({ width: 900, height: 500, dark: false, long: false })
+  await settle(page, tab, slug)
+  for (const at of ['top', 'bottom']) {
+    const r = await page.evaluate((where) => {
+      window.scrollTo(0, where === 'top' ? 0 : document.documentElement.scrollHeight)
+      const b = document.querySelector('.rail-toggle')?.getBoundingClientRect()
+      return b ? { top: Math.round(b.top), bottom: Math.round(b.bottom), height: window.innerHeight } : null
+    }, at)
+    // On screen, and at the bottom: not floating up as the page scrolls.
+    if (!r || r.top < 0 || r.bottom > r.height || r.height - r.bottom > 16) {
+      failed++
+      console.error(`FAIL ${tab}: the collapse button is not at the bottom of the window at the ${at} of the page: ${JSON.stringify(r)}`)
+    }
+  }
+  await page.close()
+}
+
+// ---- 1c. Chart text stays the size of text: the plot is drawn at its own width, not stretched to it.
+for (const width of [1920, 900]) {
+  const page = await open({ width, height: 900, dark: false, long: false })
+  await settle(page, 'costs', 'tat')
+  await page.waitForSelector('.plot text')
+  const tall = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.plot text')].map((t) => t.getBoundingClientRect().height)))
+  if (tall > 18) {
+    failed++
+    console.error(`FAIL costs at ${width}px: chart text is ${tall.toFixed(1)}px tall`)
+  }
+  await page.close()
+}
+
 // ---- 2. axe and the colours the browser really draws, on every page in both themes and sizes.
 if (args.has('--axe')) {
   const ratio = (a, b) => {

@@ -185,11 +185,12 @@ KEEL_TENCENT_BILL_CURRENCY=USD
   (`intlpartnersmgt`, version 2022-09-28). It needs no payer role, and the CAM policy that lets the key read
   Cost Explorer lets it call this.
 - The view carries no currency, so `KEEL_TENCENT_BILL_CURRENCY` is required. Take it from the Cost Explorer page.
-- A line is one day, product and using account. The view has no resource, region or discount detail, so Keel's
-  resource-level views are empty for this source, and there is no invoice to reconcile with.
-- The API filters by product but not by using account, so a month is a call for the account totals, one for the
-  products and one per product. The lines must add up to each account's total, or the month fails and the earlier
-  load stays: never a partial month.
+- A line is one day, subproduct, region and using account. The view has no resource or discount detail, so Keel does
+  not offer its Resource view for this source, and there is no invoice to reconcile with.
+- The API filters by product, subproduct and region but not by using account. A month is a call for the account
+  totals, one per product for its subproducts, one per region for what ran there, and one per region and subproduct
+  grouped by account and day: about 50 calls, a minute or two for two months. Each product's subproducts must add up
+  to it, and the lines to each account's total, or the month fails and the earlier load stays: never a partial month.
 - Each run pulls the previous and the current month, as the `api` source does. To load older months, set
   `KEEL_TENCENT_BILL_MONTHS` (1 to 24, the current month included); it works for the `api` source too. A month
   that loaded as final is not pulled again.

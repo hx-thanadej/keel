@@ -117,7 +117,7 @@ func TestTencentBillSourceCostExplorerPullsTheBill(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		var req struct {
 			Dimension, PeriodType, StartTime string
-			Filter                           struct{ BusinessIn []string }
+			Filter                           struct{ BusinessIn, ProductIn, RegionIn []string }
 		}
 		_ = json.Unmarshal(body, &req)
 		actions = append(actions, r.Header.Get("X-TC-Action"))
@@ -131,7 +131,11 @@ func TestTencentBillSourceCostExplorerPullsTheBill(t *testing.T) {
 			rows = append(rows, map[string]any{"Name": "A", "Code": "200099999999", "SumCost": "5"})
 		case req.Dimension == "Business" && req.PeriodType == "month":
 			rows = append(rows, map[string]any{"Name": "Cloud Virtual Machine(CVM)", "Code": "p_cvm", "SumCost": "5"})
-		case req.Dimension == "OwnerUin" && req.PeriodType == "day" && len(req.Filter.BusinessIn) == 1:
+		case req.Dimension == "Product":
+			rows = append(rows, map[string]any{"Name": "Standard CVM", "Code": "sp_cvm", "SumCost": "5"})
+		case req.Dimension == "Region":
+			rows = append(rows, map[string]any{"Name": "Asia Pacific (Bangkok)", "Code": "23", "SumCost": "5"})
+		case req.Dimension == "OwnerUin" && req.PeriodType == "day" && len(req.Filter.ProductIn) == 1:
 			rows = append(rows, map[string]any{"Name": "A", "Code": "200099999999", "ItemDetail": []any{map[string]any{"Period": first, "Cost": "5"}}})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"Response": map[string]any{"Detail": rows, "RequestId": "r"}})

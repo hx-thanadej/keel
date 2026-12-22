@@ -28,9 +28,11 @@ var beijing = time.FixedZone("UTC+8", 8*3600)
 // cost.CostExplorerRow lines (cost.TencentCostExplorerLines). It is the source for an account whose bill is held by
 // a distributor: DescribeBillDetail returns no lines for it, and this view still has the spend (#29).
 //
-// The API filters by product but not by using account, so a month is one call for the using accounts' totals, one
-// for the products, and one per product that groups it by using account and day. The lines must add up to each
-// account's total or the month fails: never a partial month.
+// The API filters by product, subproduct and region but not by using account. A month is one call for the using
+// accounts' totals; one for the products and one per product for its subproducts; one for the regions and one per
+// region for the subproducts that ran there; and one per region and subproduct that groups it by using account and
+// day. Each product's subproducts must add up to the product, and the lines to each account's total, or the month
+// fails: never a partial month, and a filter the service ignored shows as sums that do not add up.
 type CostExplorer struct {
 	Region   string
 	Creds    common.Provider
@@ -81,10 +83,11 @@ func (d *CostExplorer) MonthLines(ctx context.Context, payer string, month time.
 		return cost.BillMonth{}, err
 	}
 	const layout = "2006-01-02 15:04:05"
+	calls := 0
 	pull := func(dimension, period string, filter map[string]any) ([]ceDetail, error) {
 		var all []ceDetail
 		for page := 1; page <= costExplorerMaxPages; page++ {
-			if page > 1 {
+			if calls++; calls > 1 {
 				select {
 				case <-ctx.Done():
 					return nil, ctx.Err()
@@ -116,23 +119,47 @@ func (d *CostExplorer) MonthLines(ctx context.Context, payer string, month time.
 	if err != nil {
 		return cost.BillMonth{}, err
 	}
-	var rows []cost.CostExplorerRow
+	// Which product each subproduct belongs to. The service calls a subproduct "Product".
+	productOf := map[string]ceDetail{}
 	for _, p := range products {
-		select {
-		case <-ctx.Done():
-			return cost.BillMonth{}, ctx.Err()
-		case <-time.After(costExplorerInterval):
-		}
-		byOwner, err := pull("OwnerUin", "day", map[string]any{"BusinessIn": []string{p.Code}})
+		subs, err := pull("Product", "month", map[string]any{"BusinessIn": []string{p.Code}})
 		if err != nil {
 			return cost.BillMonth{}, err
 		}
-		for _, o := range byOwner {
-			for _, it := range o.ItemDetail {
-				if len(it.Period) < 10 {
-					return cost.BillMonth{}, fmt.Errorf("cost explorer: period %q of %s %s is not a day", it.Period, o.Code, p.Code)
+		if err := addsUp(subs, p); err != nil {
+			return cost.BillMonth{}, err
+		}
+		for _, sub := range subs {
+			productOf[sub.Code] = p
+		}
+	}
+	regions, err := pull("Region", "month", nil)
+	if err != nil {
+		return cost.BillMonth{}, err
+	}
+	var rows []cost.CostExplorerRow
+	for _, region := range regions {
+		subs, err := pull("Product", "month", map[string]any{"RegionIn": []string{region.Code}})
+		if err != nil {
+			return cost.BillMonth{}, err
+		}
+		for _, sub := range subs {
+			byOwner, err := pull("OwnerUin", "day", map[string]any{"RegionIn": []string{region.Code}, "ProductIn": []string{sub.Code}})
+			if err != nil {
+				return cost.BillMonth{}, err
+			}
+			product, known := productOf[sub.Code]
+			if !known {
+				product = sub
+			}
+			for _, o := range byOwner {
+				for _, it := range o.ItemDetail {
+					if len(it.Period) < 10 {
+						return cost.BillMonth{}, fmt.Errorf("cost explorer: period %q of %s %s is not a day", it.Period, o.Code, sub.Code)
+					}
+					rows = append(rows, cost.CostExplorerRow{Owner: o.Code, Product: product.Name, Code: product.Code, Subproduct: sub.Name, SubproductCode: sub.Code,
+						Region: region.Code, RegionName: region.Name, Day: it.Period[:10], Cost: it.Cost})
 				}
-				rows = append(rows, cost.CostExplorerRow{Owner: o.Code, Product: p.Name, Code: p.Code, Day: it.Period[:10], Cost: it.Cost})
 			}
 		}
 	}
@@ -140,6 +167,26 @@ func (d *CostExplorer) MonthLines(ctx context.Context, payer string, month time.
 		return cost.BillMonth{}, err
 	}
 	return cost.TencentCostExplorerLines(payer, month, rows, d.Currency)
+}
+
+// addsUp fails unless a product's subproducts add up to it, to within a cent.
+func addsUp(subs []ceDetail, product ceDetail) error {
+	sum := new(big.Rat)
+	for _, s := range subs {
+		v, ok := new(big.Rat).SetString(s.SumCost)
+		if !ok {
+			return fmt.Errorf("cost explorer: total %q of %s is not a number", s.SumCost, s.Code)
+		}
+		sum.Add(sum, v)
+	}
+	want, ok := new(big.Rat).SetString(product.SumCost)
+	if !ok {
+		return fmt.Errorf("cost explorer: total %q of %s is not a number", product.SumCost, product.Code)
+	}
+	if new(big.Rat).Abs(new(big.Rat).Sub(sum, want)).Cmp(big.NewRat(1, 100)) > 0 {
+		return fmt.Errorf("cost explorer: the subproducts of %s add up to %s but the product's total is %s", product.Code, sum.FloatString(4), want.FloatString(4))
+	}
+	return nil
 }
 
 type ceDetail = struct {
@@ -174,7 +221,7 @@ func reconcileCostExplorer(totals []ceDetail, rows []cost.CostExplorerRow) error
 			sum = new(big.Rat)
 		}
 		if new(big.Rat).Abs(new(big.Rat).Sub(sum, want)).Cmp(tolerance) > 0 {
-			return fmt.Errorf("cost explorer: the products of account %s add up to %s but its total is %s; the month is incomplete", t.Code, sum.FloatString(4), want.FloatString(4))
+			return fmt.Errorf("cost explorer: the lines of account %s add up to %s but its total is %s; the month is incomplete", t.Code, sum.FloatString(4), want.FloatString(4))
 		}
 	}
 	for owner := range got {
