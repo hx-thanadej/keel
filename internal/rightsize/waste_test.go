@@ -94,7 +94,7 @@ func TestIdleVMFromUtilisation(t *testing.T) {
 	w, devEnv := wasteWorld(t)
 	var sums []utilisation.Summary
 	for i := 1; i <= 15; i++ {
-		sums = append(sums, utilisation.Summary{Provider: "tencent", ResourceID: "ins-idle", ResourceType: "vm", Metric: "cpu_pct", Day: asOf.AddDate(0, 0, -i), P95: 0.8, Max: 1.5, Samples: 1440})
+		sums = append(sums, idleDay("ins-idle", "", asOf.AddDate(0, 0, -i), 0.02)...)
 	}
 	must(t, (utilisation.Store{Store: w.s}).Save(context.Background(), w.tat, &w.project, &devEnv, sums))
 	e := wasteEngine(w, nil, asOf, false)
@@ -191,5 +191,84 @@ func TestCleanupStopsWhenAccountTurnsClientOwnedMidLoop(t *testing.T) {
 	}))
 	if refusals != 1 {
 		t.Fatalf("refusals %d, want 1", refusals)
+	}
+}
+
+// An idle server the bill does not name is still worth something: its list price, from the account it was measured in.
+func TestIdleVMTheBillDoesNotNameIsPricedAtListPrice(t *testing.T) {
+	w, devEnv := wasteWorld(t)
+	var sums []utilisation.Summary
+	for i := 1; i <= 15; i++ {
+		sums = append(sums, idleDay("ins-unbilled", "other-uin", asOf.AddDate(0, 0, -i), 0.02)...)
+	}
+	must(t, (utilisation.Store{Store: w.s}).Save(context.Background(), w.tat, &w.project, &devEnv, sums))
+	e := wasteEngine(w, nil, asOf, false)
+	e.ListPrice = func(_ context.Context, account, instance string) (float64, error) {
+		if account != "other-uin" || instance != "ins-unbilled" {
+			t.Errorf("priced %s in %s", instance, account)
+		}
+		return 36.5, nil
+	}
+	_, err := e.Run(context.Background())
+	must(t, err)
+	recs, err := e.Service.List(context.Background(), w.tat, rightsize.Filter{State: "open"})
+	must(t, err)
+	if len(recs) != 1 || recs[0].MonthlySavings != "36.50" || recs[0].Currency != "USD" || recs[0].SavingsBasis != "list" || recs[0].AccountID != "other-uin" {
+		t.Fatalf("recs %+v", recs)
+	}
+}
+
+// idleDay is one day of a server with no CPU load, whose traffic never passed peakMbps.
+func idleDay(id, account string, day time.Time, peakMbps float64) []utilisation.Summary {
+	base := utilisation.Summary{Provider: "tencent", ResourceID: id, ResourceType: "vm", Day: day, Samples: 1440, Account: account}
+	cpu, in, out := base, base, base
+	cpu.Metric, cpu.P95, cpu.Max = "cpu_pct", 0.8, 1.5
+	in.Metric, in.Max = "lan_in_mbps", peakMbps
+	out.Metric, out.Max = "lan_out_mbps", peakMbps
+	return []utilisation.Summary{cpu, in, out}
+}
+
+// A quiet server that moves data is in use: it is not told to stop, and advice already given is taken back.
+func TestServerWithTrafficIsNotIdle(t *testing.T) {
+	w, devEnv := wasteWorld(t)
+	ctx := context.Background()
+	save := func(peak float64) {
+		var sums []utilisation.Summary
+		for i := 1; i <= 15; i++ {
+			sums = append(sums, idleDay("ins-idle", "", asOf.AddDate(0, 0, -i), peak)...)
+		}
+		must(t, (utilisation.Store{Store: w.s}).Save(ctx, w.tat, &w.project, &devEnv, sums))
+	}
+	e := wasteEngine(w, nil, asOf, false)
+	open := func() []rightsize.Recommendation {
+		_, err := e.Run(ctx)
+		must(t, err)
+		recs, err := e.Service.List(ctx, w.tat, rightsize.Filter{State: "open"})
+		must(t, err)
+		return recs
+	}
+	save(0.02)
+	if recs := open(); len(recs) != 1 {
+		t.Fatalf("silent server: %+v", recs)
+	}
+	save(1.2) // one burst of real data
+	if recs := open(); len(recs) != 0 {
+		t.Fatalf("server with traffic still advised to stop: %+v", recs)
+	}
+}
+
+// Without traffic figures Keel cannot know a server is unused, so it does not say so.
+func TestNoTrafficFiguresMeansNoIdleAdvice(t *testing.T) {
+	w, devEnv := wasteWorld(t)
+	var sums []utilisation.Summary
+	for i := 1; i <= 15; i++ {
+		sums = append(sums, idleDay("ins-idle", "", asOf.AddDate(0, 0, -i), 0)[0])
+	}
+	must(t, (utilisation.Store{Store: w.s}).Save(context.Background(), w.tat, &w.project, &devEnv, sums))
+	e := wasteEngine(w, nil, asOf, false)
+	res, err := e.Run(context.Background())
+	must(t, err)
+	if res.Raised != 0 {
+		t.Fatalf("raised %+v", res)
 	}
 }

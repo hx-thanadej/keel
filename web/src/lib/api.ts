@@ -274,6 +274,10 @@ export type Recommendation = {
   action: string
   current: Record<string, unknown> | null
   recommended: Record<string, unknown> | null
+  project_id?: string | null
+  monthly_savings?: string
+  currency?: string
+  savings_basis?: string
 }
 
 export type Savings = {

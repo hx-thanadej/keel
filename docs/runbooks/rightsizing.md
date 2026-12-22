@@ -54,3 +54,13 @@ Only two kinds are ever cleaned automatically: pay-as-you-go unattached disks
 (snapshotted first, `keel-before-delete-<disk>`) and unbound EIPs. Load
 balancers and VMs are always left to people. Each cleanup marks the
 recommendation applied and is recorded in the Activity Log.
+
+## Which size is advised
+
+A server is sized within its own instance family, so its hardware does not change. Set
+`KEEL_RIGHTSIZE_VM_FAMILY` (for example `SA9`) to size general-purpose servers into one family instead; where
+nothing in it fits, and for compute, memory, disk, GPU and ARM families, the server's own family is used. The new
+size's memory is at least 1.5 times the server's peak.
+
+A server is called idle only if its CPU stayed under 2% and no minute of the last 14 days passed 0.1 Mbps in or
+out. One with traffic is offered a smaller size instead.

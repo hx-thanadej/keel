@@ -82,12 +82,13 @@ func TestVMEngineDownsizes(t *testing.T) {
 	}
 	recs, _ := e.Service.List(context.Background(), w.tat, rightsize.Filter{State: "open"})
 	r := recs[0]
-	// Needs 0.8/0.7 = 1.14 cores and 3.2 × 1.15 = 3.68 GiB → cheapest fit is SA3.MEDIUM4 (0.045/h).
-	if r.Recommended["instance_type"] != "SA3.MEDIUM4" || r.Current["instance_type"] != "S5.2XLARGE16" || r.Action != "change_family" {
+	// Needs 0.8/0.7 = 1.14 cores, and 3.2 GiB peak × 1.5 = 4.8 GiB so the peak fills at most two thirds. It stays in the
+	// S5 family although SA3 is cheaper: a change of family is a change of hardware.
+	if r.Recommended["instance_type"] != "S5.LARGE8" || r.Current["instance_type"] != "S5.2XLARGE16" || r.Action != "resize" {
 		t.Fatalf("rec current %v recommended %v action %s", r.Current, r.Recommended, r.Action)
 	}
-	// Effective 60 USD/month = 2100 THB × (1 − 0.045/0.20) = 1627.50 THB.
-	if r.MonthlySavings != "1627.50" || r.Currency != "THB" {
+	// Effective 60 USD/month = 2100 THB × (1 − 0.10/0.20) = 1050.00 THB.
+	if r.MonthlySavings != "1050.00" || r.Currency != "THB" {
 		t.Fatalf("savings %s %s", r.MonthlySavings, r.Currency)
 	}
 	if r.Risk["restart"] != true {
@@ -127,6 +128,26 @@ func TestVMEngineProdNeeds32Days(t *testing.T) {
 	}
 }
 
+// A production server that does almost nothing but has traffic is in use: it is offered a smaller size at 14 days,
+// without waiting the 32 a busier one needs.
+func TestVMEngineDownsizesAQuietProdServerEarlyWhenItsTrafficIsKnown(t *testing.T) {
+	for _, traffic := range []bool{true, false} {
+		w := vmWorld(t, 14, "prod", 0.9, 20, true)
+		if traffic {
+			var sums []utilisation.Summary
+			for i := 1; i <= 14; i++ {
+				sums = append(sums, utilisation.Summary{Provider: "tencent", ResourceID: "ins-app1", ResourceType: "vm", Metric: "lan_out_mbps", Day: asOf.AddDate(0, 0, -i), Max: 1.2, Samples: 1440})
+			}
+			must(t, (utilisation.Store{Store: w.s}).Save(context.Background(), w.tat, &w.project, &w.prod, sums))
+		}
+		res, err := vmEngine(w).Run(context.Background())
+		must(t, err)
+		if want := map[bool]int{true: 1, false: 0}[traffic]; res.Raised != want {
+			t.Errorf("traffic %v: %+v, want %d raised", traffic, res, want)
+		}
+	}
+}
+
 func TestVMEngineBusyInstanceUntouched(t *testing.T) {
 	w := vmWorld(t, 35, "prod", 75, 80, true)
 	res, err := vmEngine(w).Run(context.Background())
@@ -134,4 +155,91 @@ func TestVMEngineBusyInstanceUntouched(t *testing.T) {
 	if res.Raised != 0 || res.Skipped["no_change"] != 1 {
 		t.Fatalf("busy %+v", res)
 	}
+}
+
+// With a bill that names no resources there is no cost per server: advice is priced from the catalogue, and says so.
+func TestVMEngineUsesListPricesWhenTheBillNamesNoServer(t *testing.T) {
+	w := k8sWorld(t)
+	ctx := context.Background()
+	var sums []utilisation.Summary
+	for i := 1; i <= 35; i++ {
+		d := asOf.AddDate(0, 0, -i)
+		sums = append(sums, utilisation.Summary{Provider: "tencent", ResourceID: "ins-app1", ResourceType: "vm", Metric: "cpu_pct", Day: d, P95: 10, Max: 15, Samples: 1440, Account: "prod-uin"},
+			utilisation.Summary{Provider: "tencent", ResourceID: "ins-app1", ResourceType: "vm", Metric: "memory_pct", Day: d, P95: 18, Max: 20, Samples: 1440, Account: "prod-uin"})
+	}
+	must(t, (utilisation.Store{Store: w.s}).Save(ctx, w.tat, &w.project, &w.prod, sums))
+	e := vmEngine(w)
+	res, err := e.Run(ctx)
+	must(t, err)
+	recs, err := e.Service.List(ctx, w.tat, rightsize.Filter{State: "open"})
+	must(t, err)
+	if len(recs) != 1 {
+		t.Fatalf("result %+v, %d recommendations", res, len(recs))
+	}
+	// (0.20 − 0.10) USD an hour × 730 hours.
+	if r := recs[0]; r.MonthlySavings != "73.00" || r.Currency != "USD" || r.SavingsBasis != "list" || r.AccountID != "prod-uin" {
+		t.Fatalf("saving %s %s basis %s account %s", r.MonthlySavings, r.Currency, r.SavingsBasis, r.AccountID)
+	}
+	var title string
+	must(t, w.s.InTenant(ctx, w.tat, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT title FROM findings WHERE kind = 'rightsizing'`).Scan(&title)
+	}))
+	if title != "Resize ins-app1: save about 73.00 USD/month at list price" {
+		t.Errorf("title %q", title)
+	}
+}
+
+// Advice the engine no longer gives must not stay open beside what replaced it.
+func TestVMEngineNewAdviceReplacesItsOldAdvice(t *testing.T) {
+	w := vmWorld(t, 35, "prod", 10, 20, true)
+	ctx := context.Background()
+	e := vmEngine(w)
+	_, _, err := e.Service.Upsert(ctx, w.tat, rightsize.Recommendation{Source: "engine:vm", Provider: "tencent", AccountID: "prod-uin", ResourceID: "ins-app1", ResourceType: "vm",
+		ProjectID: &w.project, EnvironmentID: &w.prod, Action: "change_family", Recommended: map[string]any{"instance_type": "SA3.MEDIUM4"}, MonthlySavings: "1627.50", Currency: "THB", Confidence: 1})
+	must(t, err)
+	_, err = e.Run(ctx)
+	must(t, err)
+	recs, err := e.Service.List(ctx, w.tat, rightsize.Filter{State: "open"})
+	must(t, err)
+	if len(recs) != 1 || recs[0].Action != "resize" {
+		t.Fatalf("open advice %+v", recs)
+	}
+}
+
+// An organisation may name the family it sizes down to. A specialised server keeps its own: the preferred family
+// would take away the hardware it was chosen for.
+func TestVMEngineSizesDownToThePreferredFamily(t *testing.T) {
+	for _, c := range []struct{ current, preferred, want string }{
+		{"S5.2XLARGE16", "SA3", "SA3.LARGE8"},
+		{"S5.2XLARGE16", "NONE", "S5.LARGE8"}, // the preferred family has nothing that fits
+		{"GN7.2XLARGE32", "SA3", ""},
+	} {
+		w := vmWorld(t, 35, "prod", 10, 20, true)
+		e := vmEngine(w)
+		e.PreferFamily = c.preferred
+		e.Catalog = familyCatalog{}
+		e.Inventory = func(string) rightsize.Inventory { return fakeInventory{"ins-app1": c.current} }
+		_, err := e.Run(context.Background())
+		must(t, err)
+		recs, err := e.Service.List(context.Background(), w.tat, rightsize.Filter{State: "open"})
+		must(t, err)
+		got := ""
+		if len(recs) == 1 {
+			got, _ = recs[0].Recommended["instance_type"].(string)
+		}
+		if got != c.want {
+			t.Errorf("%s preferring %s: %q, want %q", c.current, c.preferred, got, c.want)
+		}
+	}
+}
+
+type familyCatalog struct{}
+
+func (familyCatalog) Types(context.Context, string) ([]rightsize.InstanceType, error) {
+	return []rightsize.InstanceType{
+		{Name: "S5.2XLARGE16", Family: "S5", CPU: 8, MemoryGiB: 16, HourlyPrice: 0.20},
+		{Name: "S5.LARGE8", Family: "S5", CPU: 4, MemoryGiB: 8, HourlyPrice: 0.10},
+		{Name: "SA3.LARGE8", Family: "SA3", CPU: 4, MemoryGiB: 8, HourlyPrice: 0.09},
+		{Name: "GN7.2XLARGE32", Family: "GN7", CPU: 8, MemoryGiB: 32, HourlyPrice: 0.90},
+	}, nil
 }

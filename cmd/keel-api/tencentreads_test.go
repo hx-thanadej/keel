@@ -101,7 +101,7 @@ func (f *fakeTencentAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DescribeZoneInstanceConfigInfos":
 		_, _ = io.WriteString(w, `{"Response":{"InstanceTypeQuotaSet":[`+
 			`{"InstanceType":"S5.2XLARGE16","InstanceFamily":"S5","Cpu":8,"Memory":16,"Status":"SELL","Price":{"UnitPrice":0.20}},`+
-			`{"InstanceType":"S5.MEDIUM4","InstanceFamily":"S5","Cpu":2,"Memory":4,"Status":"SELL","Price":{"UnitPrice":0.05}}],"RequestId":"r"}}`)
+			`{"InstanceType":"S5.LARGE8","InstanceFamily":"S5","Cpu":4,"Memory":8,"Status":"SELL","Price":{"UnitPrice":0.10}}],"RequestId":"r"}}`)
 	default:
 		_, _ = io.WriteString(w, `{"Response":{"Error":{"Code":"UnauthorizedOperation","Message":"unexpected"},"RequestId":"r"}}`)
 	}
@@ -215,8 +215,8 @@ func TestTencentClientReadsThroughTheReadOnlyRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || list[0].AccountID != c.payer || list[0].ResourceID != "ins-payer" || list[0].Recommended["instance_type"] != "S5.MEDIUM4" {
-		t.Errorf("client Recommendations %+v, want ins-payer down to S5.MEDIUM4", list)
+	if len(list) != 1 || list[0].AccountID != c.payer || list[0].ResourceID != "ins-payer" || list[0].Recommended["instance_type"] != "S5.LARGE8" {
+		t.Errorf("client Recommendations %+v, want ins-payer down to S5.LARGE8", list)
 	}
 	if got := openKinds(t, c, c.home); len(got) != 0 {
 		t.Errorf("home Tenant Findings %v, want none from a client's cloud", got)

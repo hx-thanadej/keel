@@ -91,7 +91,8 @@ func TestKeelsMemberRoleSkipsClientAccounts(t *testing.T) {
 		t.Errorf("waste scan errors %q: want only the platform account's refused AssumeRole, no attempt in a client account", got)
 	}
 
-	job := utilisation.Job{Store: utilisation.Store{Store: c.st}, CVM: tencentCVMUtilisation(c.st, base, "KeelMember", "ap-bangkok", srv.URL)}
+	job := utilisation.Job{Store: utilisation.Store{Store: c.st}, CVM: tencentCVMUtilisation(c.st, base, "KeelMember", "ap-bangkok", srv.URL),
+		Instances: tencentInstances(c.st, base, "KeelMember", "ap-bangkok", srv.URL)}
 	err = job.Run(ctx, day)
 	if got := sts.take(); !slices.Equal(got, want) {
 		t.Errorf("utilisation job assumed %v, want only %v", got, want)

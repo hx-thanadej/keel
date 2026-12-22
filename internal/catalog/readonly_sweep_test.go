@@ -554,6 +554,7 @@ var cloudMethods = map[string]string{
 	"tencent.IdentityCenter.Unassign":                                   "access grant revocation",
 	"tencent.IdentityCenter.UserID":                                     read,
 	"tencent.Inventory.InstanceTypes":                                   read,
+	"tencent.Inventory.List":                                            read,
 	"tencent.Invoices.InvoiceTotal":                                     read,
 	"tencent.BillDetails.MonthLines":                                    read,
 	"tencent.CostExplorer.MonthLines":                                   read,

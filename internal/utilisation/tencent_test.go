@@ -45,16 +45,16 @@ func TestTencentCVMCollector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 12 instances → 3 calls per metric (5+5+2), always period 60.
-	if len(f.calls) != 6 {
-		t.Fatalf("calls %d, want 6", len(f.calls))
+	// 12 instances → 3 calls per metric (5+5+2), six metrics (CPU, memory, four traffic), always period 60.
+	if len(f.calls) != 18 {
+		t.Fatalf("calls %d, want 18", len(f.calls))
 	}
 	for _, c := range f.calls {
 		if *c.Period != 60 || len(c.Instances) > 5 || *c.Namespace != "QCE/CVM" {
 			t.Fatalf("bad request %+v", c)
 		}
 	}
-	if len(sums) != 23 { // 12 cpu + 11 memory
+	if len(sums) != 71 { // 12 cpu + 11 memory + 4 × 12 traffic
 		t.Fatalf("summaries %d", len(sums))
 	}
 	for _, s := range sums {

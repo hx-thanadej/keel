@@ -33,6 +33,7 @@ type Summary struct {
 	// there was no sample), the input to off-hours scheduling (#73).
 	Hourly []float64 `json:"hourly,omitempty"`
 	// Kubernetes identity (for allocation and pull requests).
+	Account   string `json:"account,omitempty"` // vm: the cloud account it runs in
 	Cluster   string `json:"cluster,omitempty"`
 	Namespace string `json:"namespace,omitempty"`
 	Workload  string `json:"workload,omitempty"`
@@ -113,7 +114,7 @@ func (s Store) Save(ctx context.Context, tenant string, project, env *string, su
 	return s.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 		b := &pgx.Batch{}
 		for _, x := range sums {
-			labels, _ := json.Marshal(map[string]string{"cluster": x.Cluster, "namespace": x.Namespace, "workload": x.Workload, "container": x.Container})
+			labels, _ := json.Marshal(map[string]string{"account": x.Account, "cluster": x.Cluster, "namespace": x.Namespace, "workload": x.Workload, "container": x.Container})
 			b.Queue(`INSERT INTO utilisation_daily (tenant_id, provider, resource_id, resource_type, metric, day, p50, p95, p99, max, samples, request, capacity, project_id, environment_id, labels, hourly_max)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 				ON CONFLICT (tenant_id, provider, resource_id, metric, day) DO UPDATE SET p50 = excluded.p50, p95 = excluded.p95, p99 = excluded.p99,
