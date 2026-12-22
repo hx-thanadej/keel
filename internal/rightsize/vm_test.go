@@ -127,6 +127,26 @@ func TestVMEngineProdNeeds32Days(t *testing.T) {
 	}
 }
 
+// A production server that does almost nothing but has traffic is in use: it is offered a smaller size at 14 days,
+// without waiting the 32 a busier one needs.
+func TestVMEngineDownsizesAQuietProdServerEarlyWhenItsTrafficIsKnown(t *testing.T) {
+	for _, traffic := range []bool{true, false} {
+		w := vmWorld(t, 14, "prod", 0.9, 20, true)
+		if traffic {
+			var sums []utilisation.Summary
+			for i := 1; i <= 14; i++ {
+				sums = append(sums, utilisation.Summary{Provider: "tencent", ResourceID: "ins-app1", ResourceType: "vm", Metric: "lan_out_mbps", Day: asOf.AddDate(0, 0, -i), Max: 1.2, Samples: 1440})
+			}
+			must(t, (utilisation.Store{Store: w.s}).Save(context.Background(), w.tat, &w.project, &w.prod, sums))
+		}
+		res, err := vmEngine(w).Run(context.Background())
+		must(t, err)
+		if want := map[bool]int{true: 1, false: 0}[traffic]; res.Raised != want {
+			t.Errorf("traffic %v: %+v, want %d raised", traffic, res, want)
+		}
+	}
+}
+
 func TestVMEngineBusyInstanceUntouched(t *testing.T) {
 	w := vmWorld(t, 35, "prod", 75, 80, true)
 	res, err := vmEngine(w).Run(context.Background())

@@ -63,6 +63,7 @@ type VMResult struct {
 }
 
 type vmUse struct {
+	trafficKnown     bool
 	id, account      string
 	project, env     *string
 	days             map[time.Time]bool
@@ -162,6 +163,8 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 			case "cpu_pct":
 				u.days[day] = true
 				u.cpuP95 = math.Max(u.cpuP95, p95)
+			case "lan_in_mbps", "lan_out_mbps", "wan_in_mbps", "wan_out_mbps":
+				u.trafficKnown = true
 			case "memory_pct":
 				u.memMeasured = true
 				u.memMax = math.Max(u.memMax, mx)
@@ -239,7 +242,8 @@ func (e VMEngine) recommend(ctx context.Context, tenant string, types []Instance
 		case days < minHistory:
 			res.Skipped["insufficient_history"]++
 			continue
-		case u.env != nil && prod[*u.env] && days < vmProdHistory:
+		// A server doing almost nothing, known to move data, is safe to shrink sooner: it is in use, and far too big.
+		case u.env != nil && prod[*u.env] && days < vmProdHistory && !(u.trafficKnown && u.cpuP95 < idleCPUPct):
 			res.Skipped["low_confidence_prod"]++
 			continue
 		}

@@ -24,11 +24,12 @@ type TencentCVM struct {
 // 1440 one-minute points per instance per day × 5 = 7200.
 const perCall = 5
 
-// Day summarises each instance's CPUUsage and MemUsage for the UTC day.
+// Day summarises each instance's CPU, memory and network traffic (Mbps, private and public) for the UTC day.
 // MemUsage needs the CVM monitoring agent; instances without it get CPU only.
 func (c TencentCVM) Day(ctx context.Context, instances []string, day time.Time) ([]Summary, error) {
 	var out []Summary
-	for _, metric := range []struct{ name, ours string }{{"CPUUsage", "cpu_pct"}, {"MemUsage", "memory_pct"}} {
+	for _, metric := range []struct{ name, ours string }{{"CPUUsage", "cpu_pct"}, {"MemUsage", "memory_pct"},
+		{"LanIntraffic", "lan_in_mbps"}, {"LanOuttraffic", "lan_out_mbps"}, {"WanIntraffic", "wan_in_mbps"}, {"WanOuttraffic", "wan_out_mbps"}} {
 		for i := 0; i < len(instances); i += perCall {
 			batch := instances[i:min(i+perCall, len(instances))]
 			req := monitor.NewGetMonitorDataRequest()

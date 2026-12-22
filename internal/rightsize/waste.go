@@ -62,6 +62,11 @@ var cleanable = map[string]bool{"unattached_disk": true, "unbound_eip": true}
 
 const idleCPUPct = 2.0
 
+// idleTrafficMbps is the most a server may ever send or receive in one minute and still be called unused. Agents and
+// time sync stay well under it; one real transfer does not. Averages do not work here: a quiet server that is needed
+// averages the same as a dead one.
+const idleTrafficMbps = 0.1
+
 // Run scans every Tenant's Tencent accounts.
 func (e WasteEngine) Run(ctx context.Context) (WasteResult, error) {
 	var res WasteResult
@@ -192,8 +197,9 @@ func (e WasteEngine) tenant(ctx context.Context, tenant string, res *WasteResult
 	}
 	err = e.Service.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT resource_id, max(environment_id::text), max(project_id::text), coalesce(max(labels->>'account'), '') FROM utilisation_daily
-			WHERE provider = 'tencent' AND resource_type = 'vm' AND metric = 'cpu_pct' AND day >= $1 AND day < $2
-			GROUP BY resource_id HAVING count(*) >= $3 AND max(p95) < $4`, at.AddDate(0, 0, -minHistory-7), at, minHistory, idleCPUPct)
+			WHERE provider = 'tencent' AND resource_type = 'vm' AND (metric = 'cpu_pct' OR metric LIKE '%\_mbps') AND day >= $1 AND day < $2
+			GROUP BY resource_id HAVING count(*) FILTER (WHERE metric = 'cpu_pct') >= $3 AND max(p95) FILTER (WHERE metric = 'cpu_pct') < $4
+				AND max(max) FILTER (WHERE metric LIKE '%\_mbps') < $5`, at.AddDate(0, 0, -minHistory-7), at, minHistory, idleCPUPct, idleTrafficMbps)
 		if err != nil {
 			return err
 		}
@@ -224,9 +230,17 @@ func (e WasteEngine) tenant(ctx context.Context, tenant string, res *WasteResult
 		if x.account != "" {
 			a.external = x.account // measured there; an environment may hold several accounts
 		}
-		if err := raise(a, WasteItem{ResourceID: x.id, ResourceType: "vm", Kind: "idle_vm", Detail: map[string]any{"cpu_p95_below_pct": idleCPUPct, "days": minHistory}}); err != nil {
+		if err := raise(a, WasteItem{ResourceID: x.id, ResourceType: "vm", Kind: "idle_vm", Detail: map[string]any{"cpu_p95_below_pct": idleCPUPct, "traffic_below_mbps": idleTrafficMbps, "days": minHistory}}); err != nil {
 			return err
 		}
+	}
+
+	unused := make([]string, len(idle))
+	for i, x := range idle {
+		unused[i] = x.id
+	}
+	if err := e.takeBackIdle(ctx, tenant, unused, at); err != nil {
+		return err
 	}
 
 	if !e.CleanupEnabled {
@@ -288,4 +302,28 @@ func (e WasteEngine) tenant(ctx context.Context, tenant string, res *WasteResult
 		res.Deleted++
 	}
 	return nil
+}
+
+// takeBackIdle withdraws "stop this idle server" advice for servers now seen to be in use. Only servers with recent
+// usage figures are judged: a scan that could not read them says nothing either way.
+func (e WasteEngine) takeBackIdle(ctx context.Context, tenant string, unused []string, at time.Time) error {
+	return e.Service.Store.InTenant(ctx, tenant, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE recommendations r SET state = 'superseded', updated_at = now()
+			WHERE r.source = 'engine:waste' AND r.action = 'stop' AND r.state = 'open' AND NOT (r.resource_id = ANY ($1))
+			  AND EXISTS (SELECT 1 FROM utilisation_daily u WHERE u.resource_id = r.resource_id AND u.day >= $2)
+			RETURNING coalesce(finding_id::text, '')`, unused, at.AddDate(0, 0, -minHistory-7))
+		if err != nil {
+			return err
+		}
+		findings, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, id := range findings {
+			if err := resolveFinding(ctx, tx, id, "the server is in use: it has CPU load or network traffic", at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
