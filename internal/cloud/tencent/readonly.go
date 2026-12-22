@@ -104,6 +104,7 @@ var reads = set(
 	"clb:DescribeLoadBalancers", "clb:DescribeTargets",
 	"cloudaudit:LookUpEvents",
 	"cvm:DescribeInstances", "cvm:DescribeZoneInstanceConfigInfos",
+	"intlpartnersmgt:DescribeCustomerOwnCostExplorerSummary",
 	"monitor:GetMonitorData",
 	"organization:DescribeOrganizationMembers", "organization:DescribeOrganizationNodes", "organization:DescribePolicy",
 	"organization:ListPolicies", "organization:ListPoliciesForTarget", "organization:ListRoleAssignments",

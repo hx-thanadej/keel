@@ -169,6 +169,30 @@ Each detail component becomes one FOCUS line.
 Vouchers pay for a line. They do not lower `RealCost`, so BilledCost includes
 them and `x_VoucherPayAmount` records how much they paid.
 
+### Cost Explorer for an account a distributor bills (#29, #9)
+
+Some accounts are billed through a Tencent Cloud distributor, which holds the standard bill. For such an account
+`DescribeBillDetail` and the Billing Center's Bill Details show nothing, while the console's **Cost Management → Cost
+Explorer** shows the spend. Keel reads that view, per using account, with its own read-only key:
+
+```
+KEEL_TENCENT_BILL_SOURCE=cost-explorer
+KEEL_TENCENT_PAYER_UIN=<the account Keel files the bill under>
+KEEL_TENCENT_BILL_CURRENCY=USD
+```
+
+- The API is `DescribeCustomerOwnCostExplorerSummary` in Tencent's partner management service
+  (`intlpartnersmgt`, version 2022-09-28). It needs no payer role, and the CAM policy that lets the key read
+  Cost Explorer lets it call this.
+- The view carries no currency, so `KEEL_TENCENT_BILL_CURRENCY` is required. Take it from the Cost Explorer page.
+- A line is one day, product and using account. The view has no resource, region or discount detail, so Keel's
+  resource-level views are empty for this source, and there is no invoice to reconcile with.
+- The API filters by product but not by using account, so a month is a call for the account totals, one for the
+  products and one per product. The lines must add up to each account's total, or the month fails and the earlier
+  load stays: never a partial month.
+- Each run pulls the previous and the current month, as the `api` source does. Older months are not backfilled.
+- The first real load matches Tencent's own totals: check the payer total on the Cost Explorer page against the load.
+
 #### Currency
 
 Keel never guesses a currency. It requests the billing API in English
