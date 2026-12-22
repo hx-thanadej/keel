@@ -107,58 +107,61 @@ export function Shell({ me, onSignedOut }: { me: Principal; onSignedOut: () => v
         <span aria-hidden="true">☰ </span>Menu <span className="menu-here">· {tabLabel(active)}</span>
       </button>
       <div id="site-nav" className={`sidebar${menuOpen ? ' open' : ''}`}>
-        <nav aria-label="Tenants">
-          <p className="nav-group-name" aria-hidden="true">
-            Organisation
-          </p>
-          {tenants.length === 0 && <p className="muted">No organisations available.</p>}
-          <ul>
-            {tenants.map((t) => (
-              <li key={t.id}>
-                <a href={routeHref({ tenant: t.slug, tab: active })} aria-current={t.id === current?.id ? 'true' : undefined} data-initial={t.name.charAt(0)} title={t.name} onClick={() => closeMenu(false)}>
-                  <span className="nav-label">{t.name}</span>
-                  {t.is_home && <span className="badge">home</span>}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-        {current && (
-          <nav aria-label="Pages">
-            {groups.map((g) => (
-              <div key={g.name} role="group" aria-label={g.name} className="nav-group">
-                <p className="nav-group-name" aria-hidden="true">
-                  {g.name}
-                </p>
-                <ul>
-                  {g.pages
-                    .filter(([id]) => visible(id))
-                    .map(([id, name]) => (
-                      <li key={id}>
-                        <a href={href(id)} aria-current={active === id ? 'page' : undefined} title={name} onClick={() => closeMenu(false)}>
-                          <Icon name={id} />
-                          <span className="nav-label">{name}</span>
-                        </a>
-                      </li>
-                    ))}
-                </ul>
-              </div>
-            ))}
+        {/* Stays in view while the page scrolls, so the menu and its collapse button are never below the fold. */}
+        <div className="sidebar-inner">
+          <nav aria-label="Tenants">
+            <p className="nav-group-name" aria-hidden="true">
+              Organisation
+            </p>
+            {tenants.length === 0 && <p className="muted">No organisations available.</p>}
+            <ul>
+              {tenants.map((t) => (
+                <li key={t.id}>
+                  <a href={routeHref({ tenant: t.slug, tab: active })} aria-current={t.id === current?.id ? 'true' : undefined} data-initial={t.name.charAt(0)} title={t.name} onClick={() => closeMenu(false)}>
+                    <span className="nav-label">{t.name}</span>
+                    {t.is_home && <span className="badge">home</span>}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </nav>
-        )}
-        <button
-          type="button"
-          className="rail-toggle"
-          aria-pressed={rail}
-          title={rail ? 'Expand menu' : 'Collapse menu'}
-          onClick={() => {
-            storeRail(!rail)
-            setRail(!rail)
-          }}
-        >
-          <Icon name="collapse" />
-          <span className="nav-label">Collapse menu</span>
-        </button>
+          {current && (
+            <nav aria-label="Pages">
+              {groups.map((g) => (
+                <div key={g.name} role="group" aria-label={g.name} className="nav-group">
+                  <p className="nav-group-name" aria-hidden="true">
+                    {g.name}
+                  </p>
+                  <ul>
+                    {g.pages
+                      .filter(([id]) => visible(id))
+                      .map(([id, name]) => (
+                        <li key={id}>
+                          <a href={href(id)} aria-current={active === id ? 'page' : undefined} title={name} onClick={() => closeMenu(false)}>
+                            <Icon name={id} />
+                            <span className="nav-label">{name}</span>
+                          </a>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              ))}
+            </nav>
+          )}
+          <button
+            type="button"
+            className="rail-toggle"
+            aria-pressed={rail}
+            title={rail ? 'Expand menu' : 'Collapse menu'}
+            onClick={() => {
+              storeRail(!rail)
+              setRail(!rail)
+            }}
+          >
+            <Icon name="collapse" />
+            <span className="nav-label">Collapse menu</span>
+          </button>
+        </div>
       </div>
       <main id="main" ref={mainRef} tabIndex={-1}>
         {current && (

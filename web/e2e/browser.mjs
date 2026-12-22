@@ -122,6 +122,24 @@ for (const long of [false, true]) {
   }
 }
 
+// ---- 1b. The menu's collapse button stays on screen on a page longer than the window, before and after scrolling.
+for (const [tab, slug] of pages) {
+  const page = await open({ width: 900, height: 500, dark: false, long: false })
+  await settle(page, tab, slug)
+  for (const at of ['top', 'bottom']) {
+    const r = await page.evaluate((where) => {
+      window.scrollTo(0, where === 'top' ? 0 : document.documentElement.scrollHeight)
+      const b = document.querySelector('.rail-toggle')?.getBoundingClientRect()
+      return b ? { top: Math.round(b.top), bottom: Math.round(b.bottom), height: window.innerHeight } : null
+    }, at)
+    if (!r || r.top < 0 || r.bottom > r.height) {
+      failed++
+      console.error(`FAIL ${tab}: the collapse button is off screen at the ${at} of the page: ${JSON.stringify(r)}`)
+    }
+  }
+  await page.close()
+}
+
 // ---- 2. axe and the colours the browser really draws, on every page in both themes and sizes.
 if (args.has('--axe')) {
   const ratio = (a, b) => {

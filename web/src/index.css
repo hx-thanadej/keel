@@ -208,7 +208,9 @@ button.secondary { margin-top: var(--space-3); padding: 6px 12px; background: va
 .page-title { margin: 0; font-size: 1.55rem; font-weight: 700; letter-spacing: -0.01em; }
 
 /* Navigation: tenants, then pages in groups. Plain links with aria-current, no tab strip. */
-.sidebar { min-width: 0; border-right: 1px solid var(--border); background: var(--surface); padding: var(--space-3) var(--space-2); display: flex; flex-direction: column; gap: var(--space-4); }
+.sidebar { min-width: 0; border-right: 1px solid var(--border); background: var(--surface); }
+/* The column keeps the page's height; the menu inside it follows the scroll and scrolls itself on a short window. 56px is the header. */
+.sidebar-inner { position: sticky; top: 0; height: calc(100vh - 56px); overflow-y: auto; padding: var(--space-3) var(--space-2) 0; display: flex; flex-direction: column; gap: var(--space-4); }
 .sidebar ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .sidebar a { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: 6px 10px; border-radius: var(--radius); color: var(--muted); font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
 .sidebar a:hover { background: var(--hover); color: var(--text); }
@@ -216,7 +218,7 @@ button.secondary { margin-top: var(--space-3); padding: 6px 12px; background: va
 .nav-label { min-width: 0; }
 .nav-group + .nav-group { margin-top: var(--space-3); }
 .nav-group-name { margin: 0 0 var(--space-1); padding: 0 10px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
-.rail-toggle { display: flex; align-items: center; gap: var(--space-2); margin-top: auto; padding: 6px 10px; min-height: 34px; background: none; border: 0; border-radius: var(--radius); color: var(--muted); }
+.rail-toggle { display: flex; flex-shrink: 0; position: sticky; bottom: 0; align-items: center; gap: var(--space-2); margin-top: auto; padding: 6px 10px; min-height: 34px; background: var(--surface); border: 0; border-radius: var(--radius); color: var(--muted); }
 .rail-toggle:hover { background: var(--hover); color: var(--text); }
 .menu-button { display: none; }
 .skip { position: absolute; left: 8px; top: -100px; z-index: 10; padding: var(--space-2) var(--space-3); background: var(--surface); color: var(--text); border: 2px solid var(--accent); border-radius: var(--radius); }
@@ -265,8 +267,9 @@ dialog.jump::backdrop { background: rgba(0, 0, 0, 0.5); }
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
   .menu-button { display: block; width: 100%; min-height: var(--target-touch); padding: var(--space-2) var(--space-4); text-align: left; border: 0; border-bottom: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 600; }
   .menu-here { font-weight: 400; color: var(--muted); }
-  .sidebar { display: none; border-right: 0; border-bottom: 1px solid var(--border); padding: var(--space-2) var(--space-4); }
+  .sidebar { display: none; border-right: 0; border-bottom: 1px solid var(--border); }
   .sidebar.open { display: grid; }
+  .sidebar-inner { position: static; height: auto; overflow: visible; padding: var(--space-2) var(--space-4); }
   .sidebar a { min-height: var(--target-touch); display: flex; align-items: center; }
   .brand { min-width: 0; }
   .shell header { flex-wrap: wrap; }
